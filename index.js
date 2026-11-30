@@ -5,7 +5,7 @@ import * as personas from '../../../personas.js';
 
 const MODULE = 'Persona-Quick-List';
 const OLD_MODULE = 'Quick-Persona-List';
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 const DEFAULT_AVATAR = 'img/user-default.png';
 const LIST_VIEWS = ['all', 'fav', 'char'];
 const ACCENTS = [
@@ -346,14 +346,17 @@ async function createPersona({ name, title, description, file, crop }) {
     return id;
 }
 
-async function createAU(sourceId) {
+/** New persona with the same name and picture; `copy` also carries over the tag, description and lorebook. */
+async function createAU(sourceId, { copy = false } = {}) {
     const name = nameOf(sourceId);
     const id = newAvatarId(name);
     const src = descriptor(sourceId);
+    const title = copy ? `${src.title || name} 복사` : '새 AU';
+    const description = copy ? src.description ?? '' : '';
     power_user.personas[id] = name;
     power_user.persona_descriptions[id] = {
-        description: '', position: src.position ?? 0, depth: src.depth ?? 2, role: src.role ?? 0,
-        lorebook: '', connections: [], title: '새 AU',
+        description, position: src.position ?? 0, depth: src.depth ?? 2, role: src.role ?? 0,
+        lorebook: copy ? src.lorebook ?? '' : '', connections: [], title,
     };
     saveSettings();
     try {
@@ -369,7 +372,7 @@ async function createAU(sourceId) {
     order.splice(order.indexOf(sourceId) + 1, 0, id);
     settings().auOrder[key] = order;
     saveSettings();
-    try { await eventSource.emit(event_types.PERSONA_CREATED, { avatarId: id, name, description: '', title: '새 AU' }); } catch { /* older ST */ }
+    try { await eventSource.emit(event_types.PERSONA_CREATED, { avatarId: id, name, description, title }); } catch { /* older ST */ }
     refreshPersonaPanel(id);
     return id;
 }
@@ -688,6 +691,7 @@ function detailHTML() {
             <button class="qpl-ia${linked ? ' on' : ''}" data-act="link" title="${esc(target ? `${target.name}에 연결` : '지금 캐릭터에 연결')}" aria-label="지금 캐릭터에 연결" aria-pressed="${linked}">${icon('user')}</button>
             <button class="qpl-ia${locked ? ' on' : ''}" data-act="pin" title="이 채팅에 고정" aria-label="이 채팅에 고정" aria-pressed="${locked}">${icon('thumbtack')}</button>
             <span class="qpl-asep"></span>
+            <button class="qpl-ia" data-act="copy" title="복사 (프사·이름·설명 그대로)" aria-label="이 페르소나 복사">${icon('clone')}</button>
             <button class="qpl-ia qpl-del" data-act="delete" title="${multi ? '이 AU 삭제' : '페르소나 삭제'}" aria-label="${multi ? '이 AU 삭제' : '페르소나 삭제'}">${icon('trash-can')}</button>
         </div>`;
         if (state.connOpen) {
@@ -941,9 +945,10 @@ function confirmDelete() {
     );
 }
 
-function newAU() {
+function newAU({ copy = false } = {}) {
     guard(() => withBusy(async () => {
-        const id = await createAU(detailTarget());
+        const id = await createAU(detailTarget(), { copy });
+        if (copy) toastr.success('복사했어요.');
         state.view = 'detail';
         state.detailId = id;
         state.followCurrent = false;
@@ -1045,6 +1050,7 @@ function onAction(act) {
             return render();
         case 'au-edit': return toggleAuEdit();
         case 'au-new': return newAU();
+        case 'copy': return newAU({ copy: true });
     }
 }
 
