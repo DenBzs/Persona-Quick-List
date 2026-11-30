@@ -5,7 +5,7 @@ import * as personas from '../../../personas.js';
 
 const MODULE = 'Persona-Quick-List';
 const OLD_MODULE = 'Quick-Persona-List';
-const VERSION = '2.0.1';
+const VERSION = '2.1.0';
 const DEFAULT_AVATAR = 'img/user-default.png';
 const LIST_VIEWS = ['all', 'fav', 'char'];
 const ACCENTS = [
