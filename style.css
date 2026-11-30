@@ -1,626 +1,667 @@
-/* ── 하단 바 버튼 ── */
+/* Colors come from the SillyTavern theme (SmartTheme variables); the accent can be overridden in settings. */
+:root {
+    --qpl-accent: var(--qpl-accent-custom, var(--SmartThemeQuoteColor, #e18a24));
+}
+
+/* ── bottom-bar button ── */
 
 #qplBtn {
+    --qpl-r: 9px;
     position: relative;
     width: var(--bottomFormBlockSize);
     height: var(--bottomFormBlockSize);
+    flex-shrink: 0;
     order: 10;
-}
-
-#qplBtnImg {
-    border-radius: 10px;
-    border: 1px solid transparent;
-    box-shadow: 0 0 5px var(--black50a);
-    outline: 2px solid transparent;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: center center;
     cursor: pointer;
 }
 
-body.square-avatars #qplBtnImg { border-radius: 2px; }
+#qplBtn[data-shape="circle"] { --qpl-r: 50%; }
+#qplBtn[data-shape="square"] { --qpl-r: 3px; }
 
-/* 채팅 고정 시 골든 테두리 */
-#qplBtn.qpl-locked #qplBtnImg { outline-color: var(--golden); }
+#qplBtnImg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+    border-radius: var(--qpl-r);
+    box-shadow: 0 0 5px var(--black50a);
+}
 
-/* ── 팝업 패널 ── */
+#qplBtn:focus-visible { outline: 2px solid var(--qpl-accent); outline-offset: 2px; border-radius: var(--qpl-r); }
+
+#qplBtn .qpl-lockmark { display: none; }
+
+#qplBtn.locked[data-mark="badge"] .qpl-lockmark {
+    display: block;
+    position: absolute;
+    right: 2px;
+    top: -4px;
+    font-size: 13px;
+    line-height: 1;
+    color: var(--qpl-accent);
+    pointer-events: none;
+    filter: drop-shadow(0 0 1px var(--SmartThemeBlurTintColor)) drop-shadow(0 0 1px var(--SmartThemeBlurTintColor)) drop-shadow(0 1px 1px rgba(0, 0, 0, .35));
+}
+
+#qplBtn.locked[data-mark="ring"] #qplBtnImg {
+    box-shadow: 0 0 0 2px var(--SmartThemeBlurTintColor), 0 0 0 3.5px var(--qpl-accent);
+}
+
+/* ── popup ── */
 
 #qplMenu {
+    --qpl-fg: var(--SmartThemeBodyColor);
+    --qpl-muted: var(--SmartThemeEmColor);
+    --qpl-bg: var(--SmartThemeBlurTintColor);
+    --qpl-line: color-mix(in srgb, var(--qpl-fg) 11%, transparent);
+    --qpl-hover: color-mix(in srgb, var(--qpl-fg) 7%, transparent);
     z-index: 30000;
-    position: fixed;
-    background: #f8f5ff;
-    border: 1px solid #d8cef0;
-    border-radius: 12px;
-    width: min(96vw, 520px);
-    box-shadow: 0 4px 20px rgba(0,0,0,0.15), 0 1px 4px rgba(0,0,0,0.08);
+    width: min(calc(100vw - 16px), 400px);
+    height: min(384px, 70dvh);
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    color: #2c2448;
-    transition: background 0.15s, color 0.15s, border-color 0.15s;
-    max-height: 90dvh;
+    background: var(--qpl-bg);
+    color: var(--qpl-fg);
+    border: 1px solid var(--qpl-line);
+    border-radius: 12px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .45);
+    font-family: var(--mainFontFamily, inherit);
+    font-size: 13px;
+    line-height: 1.45;
+    text-align: left;
 }
 
-/* ── 헤더 ── */
+#qplMenu.busy { cursor: progress; }
+#qplMenu.busy .qpl-body { pointer-events: none; opacity: .7; }
+#qplMenu > .qpl-head, #qplMenu > .qpl-body { zoom: var(--qpl-zoom, 1); }
+#qplMenu button { font: inherit; color: inherit; margin: 0; }
+#qplMenu :focus-visible { outline: 2px solid var(--qpl-accent); outline-offset: 1px; }
+#qplMenu [hidden] { display: none !important; }
 
-.qpl-header {
+/* header */
+.qpl-head {
+    height: 40px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 6px 0 12px;
+    border-bottom: 1px solid var(--qpl-line);
+}
+
+.qpl-brand {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: auto;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--qpl-muted);
+    white-space: nowrap;
+    user-select: none;
+}
+
+.qpl-head-title { flex: 1; display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 500; }
+
+.qpl-tab {
+    width: 30px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    cursor: pointer;
+    color: var(--qpl-muted) !important;
+    font-size: 12.5px;
+}
+
+.qpl-tab:hover { background: var(--qpl-hover); }
+.qpl-tab.has { color: var(--qpl-accent) !important; }
+.qpl-tab.on { background: var(--qpl-hover); color: var(--qpl-fg) !important; }
+.qpl-tab.on.has { color: var(--qpl-accent) !important; }
+.qpl-sep { width: 1px; height: 16px; margin: 0 3px; background: var(--qpl-line); }
+
+.qpl-btn {
+    height: 26px;
+    padding: 0 10px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid var(--qpl-line);
+    border-radius: 7px;
+    background: none;
+    cursor: pointer;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.qpl-btn.qpl-primary { background: var(--qpl-accent); border-color: var(--qpl-accent); color: var(--qpl-bg) !important; font-weight: 700; }
+.qpl-btn:disabled { opacity: .35; cursor: default; }
+
+.qpl-body { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+
+/* list */
+.qpl-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.qpl-list::-webkit-scrollbar { width: 4px; }
+.qpl-list::-webkit-scrollbar-thumb { background: var(--qpl-line); border-radius: 4px; }
+
+.qpl-row {
+    position: relative;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 4px 8px 8px;
+    border-radius: 9px;
+    background: var(--qpl-bg);
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: pan-y;
+}
+
+.qpl-row:hover { background: color-mix(in srgb, var(--qpl-fg) 5%, var(--qpl-bg)); }
+.qpl-row.cur { background: color-mix(in srgb, var(--qpl-accent) 12%, var(--qpl-bg)); }
+.qpl-row.pressing { transform: scale(.985); transition: transform .3s; }
+.qpl-row.dragging { z-index: 5; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }
+.qpl-row.au { margin-left: 22px; padding-top: 6px; padding-bottom: 6px; }
+
+.qpl-av { position: relative; width: 34px; height: 34px; flex-shrink: 0; }
+.qpl-av img { width: 100%; height: 100%; display: block; object-fit: cover; border-radius: 50%; }
+.qpl-row.cur .qpl-av img { box-shadow: 0 0 0 2px var(--qpl-bg), 0 0 0 3.5px var(--qpl-accent); }
+.qpl-row.au .qpl-av { width: 24px; height: 24px; }
+
+.qpl-count {
+    position: absolute;
+    right: -5px;
+    bottom: -4px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    display: grid;
+    place-items: center;
+    border-radius: 8px;
+    background: var(--qpl-fg);
+    color: var(--qpl-bg);
+    font-size: 9.5px;
+    font-weight: 700;
+    box-shadow: 0 0 0 2px var(--qpl-bg);
+}
+
+.qpl-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.qpl-name { font-size: 13.5px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.qpl-tag { margin-top: 2px; font-size: 10.5px; line-height: 1.3; color: var(--qpl-muted); overflow-wrap: anywhere; }
+.qpl-row.au .qpl-name { font-size: 12.5px; font-weight: 500; }
+.qpl-chev { width: 26px; display: grid; place-items: center; flex-shrink: 0; color: var(--qpl-muted); font-size: 10px; }
+
+.qpl-ra-wrap { display: flex; flex-shrink: 0; }
+
+.qpl-ra {
+    width: 26px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    cursor: pointer;
+    font-size: 11px;
+    opacity: .2;
+}
+
+.qpl-ra:hover { opacity: .6; background: var(--qpl-hover); }
+.qpl-ra.on { opacity: 1; color: var(--qpl-accent) !important; }
+
+.qpl-drag {
+    width: 20px;
+    align-self: stretch;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    color: var(--qpl-muted);
+    cursor: grab;
+    touch-action: none;
+}
+
+.qpl-foot {
+    height: 36px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 6px 0 12px;
+    border-top: 1px solid var(--qpl-line);
+    font-size: 11px;
+    color: var(--qpl-muted);
+}
+
+.qpl-hint { flex: 1; min-width: 0; display: flex; gap: 10px; overflow: hidden; white-space: nowrap; }
+.qpl-hint b { font-weight: 500; color: var(--qpl-fg); opacity: .8; }
+
+.qpl-foot-btn {
+    height: 28px;
+    padding: 0 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    cursor: pointer;
+    font-size: 11.5px;
+}
+
+.qpl-foot-btn:hover { background: var(--qpl-hover); }
+
+.qpl-empty {
+    height: 100%;
+    display: grid;
+    place-content: center;
+    gap: 4px;
+    padding: 24px;
+    text-align: center;
+    color: var(--qpl-muted);
+}
+
+.qpl-empty > i, .qpl-empty > svg { margin: 0 auto 4px; font-size: 22px; opacity: .35; }
+.qpl-empty b { font-weight: 500; color: var(--qpl-fg); }
+.qpl-empty span { font-size: 12px; }
+
+/* detail */
+.qpl-detail {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 12px 10px;
+}
+
+.qpl-hero { position: relative; display: flex; align-items: center; gap: 12px; }
+
+.qpl-dav {
+    position: relative;
+    width: 56px;
+    height: 56px;
+    flex-shrink: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    cursor: pointer;
+}
+
+.qpl-dav img { width: 56px; height: 56px; display: block; object-fit: cover; border-radius: 50%; }
+.qpl-dav.cur img { box-shadow: 0 0 0 2px var(--qpl-bg), 0 0 0 3.5px var(--qpl-accent); }
+
+.qpl-cam {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 18px;
+    height: 18px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--qpl-bg);
+    color: var(--qpl-muted);
+    font-size: 8.5px;
+    box-shadow: 0 0 0 1px var(--qpl-line);
+}
+
+.qpl-ph {
+    width: 56px;
+    height: 56px;
+    display: grid;
+    place-items: center;
+    border: 1.5px dashed color-mix(in srgb, var(--qpl-fg) 35%, transparent);
+    border-radius: 50%;
+    color: var(--qpl-muted);
+    font-size: 15px;
+}
+
+.qpl-id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+
+.qpl-nm {
+    width: 100%;
+    margin: 0;
+    padding: 1px 0;
+    border: 0;
+    border-bottom: 1px dashed transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--qpl-fg);
+    font: inherit;
+    font-size: 17px;
+    font-weight: 700;
+    outline: none;
+}
+
+.qpl-nm:hover { border-bottom-color: var(--qpl-line); }
+.qpl-nm:focus, .qpl-nm:focus-visible { border-bottom: 1px solid var(--qpl-accent); outline: none; }
+.qpl-nm::placeholder { color: var(--qpl-muted); opacity: .6; }
+.qpl-sub { font-size: 11.5px; color: var(--qpl-muted); }
+
+.qpl-acts { display: flex; align-items: center; flex-wrap: wrap; margin-left: -5px; }
+
+.qpl-ia {
+    position: relative;
+    width: 25px;
+    height: 25px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    cursor: pointer;
+    font-size: 11px;
+    opacity: .28;
+}
+
+.qpl-ia:hover { opacity: .7; background: var(--qpl-hover); }
+.qpl-ia.on { opacity: 1; color: var(--qpl-accent) !important; }
+.qpl-ia.has { opacity: .75; }
+.qpl-ia.qpl-del:hover { opacity: 1; color: #e0605a !important; }
+
+.qpl-cnt {
+    position: absolute;
+    top: 1px;
+    right: 0;
+    font-size: 8px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+.qpl-asep { width: 1px; height: 13px; margin: 0 3px; background: var(--qpl-line); }
+
+.qpl-cpop {
+    position: absolute;
+    left: 68px;
+    top: calc(100% + 2px);
+    z-index: 7;
+    width: 210px;
+    max-width: calc(100% - 68px);
+    padding: 6px;
+    background: var(--qpl-bg);
+    border: 1px solid var(--qpl-line);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+}
+
+.qpl-cpop-h { padding: 2px 6px 5px; font-size: 11px; color: var(--qpl-muted); }
+.qpl-cpop-l { max-height: 150px; overflow-y: auto; display: grid; gap: 2px; }
+.qpl-cpop-i { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; font-size: 12.5px; }
+.qpl-cpop-i img, .qpl-cpop-g { width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; object-fit: cover; }
+.qpl-cpop-g { display: grid; place-items: center; background: var(--qpl-hover); font-size: 10px; }
+.qpl-cpop-i span:not(.qpl-cpop-g) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qpl-cpop-i em { font-style: normal; font-size: 10.5px; color: var(--qpl-accent); }
+.qpl-cpop-e { padding: 6px; font-size: 12px; color: var(--qpl-muted); }
+
+/* AU row */
+.qpl-aurow { position: relative; display: flex; align-items: center; gap: 2px; }
+
+.qpl-ausel {
+    flex: 1;
+    min-width: 0;
+    height: 30px;
+    margin: 0;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    border: 0;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--qpl-fg) 7%, transparent);
+    color: var(--qpl-fg);
+    cursor: pointer;
+    font-size: 12.5px;
+    text-align: left;
+}
+
+.qpl-ausel.single { cursor: text; }
+.qpl-ausel.empty .qpl-aut { color: var(--qpl-muted); }
+.qpl-auin { cursor: text; outline: none; font: inherit; font-size: 12.5px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--qpl-accent) 60%, transparent); }
+.qpl-auin:focus-visible { outline: none; }
+.qpl-aut { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qpl-aun { font-size: 10.5px; color: var(--qpl-muted); font-variant-numeric: tabular-nums; }
+.qpl-ausel > i, .qpl-ausel > svg { font-size: 10px; color: var(--qpl-muted); }
+
+.qpl-dot { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--qpl-line); }
+.qpl-dot.on { background: var(--qpl-accent); box-shadow: none; }
+
+.qpl-aubtn {
+    width: 28px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    cursor: pointer;
+    color: var(--qpl-muted) !important;
+    font-size: 12px;
+}
+
+.qpl-aubtn:hover { background: var(--qpl-hover); color: var(--qpl-fg) !important; }
+
+.qpl-aumenu {
+    position: absolute;
+    left: 0;
+    right: 60px;
+    top: 34px;
+    z-index: 6;
+    max-height: 200px;
+    overflow-y: auto;
+    padding: 4px;
+    background: var(--qpl-bg);
+    border: 1px solid var(--qpl-line);
+    border-radius: 9px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+}
+
+.qpl-auitem {
+    position: relative;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 9px;
+    border-radius: 6px;
+    background: var(--qpl-bg);
+    cursor: pointer;
+    font-size: 12.5px;
+}
+
+.qpl-auitem:hover { background: color-mix(in srgb, var(--qpl-fg) 7%, var(--qpl-bg)); }
+.qpl-auitem.on { font-weight: 700; }
+.qpl-auitem.dragging { z-index: 2; box-shadow: 0 4px 12px rgba(0, 0, 0, .3); }
+
+.qpl-auh {
+    width: 26px;
+    align-self: stretch;
+    margin-right: -6px;
+    display: grid;
+    place-items: center;
+    color: var(--qpl-muted);
+    cursor: grab;
+    touch-action: none;
+}
+
+.qpl-desc { position: relative; flex: 1; min-height: 110px; display: flex; flex-direction: column; margin: 0; }
+
+.qpl-desc textarea {
+    flex: 1;
+    width: 100%;
+    min-height: 100px;
+    margin: 0;
+    padding: 7px 9px 18px;
+    resize: none;
+    border: 1px solid var(--qpl-line);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--qpl-fg) 4%, transparent);
+    color: var(--qpl-fg);
+    font: inherit;
+    font-size: 12.5px;
+    line-height: 1.6;
+    outline: none;
+}
+
+.qpl-desc textarea:focus, .qpl-desc textarea:focus-visible { border-color: color-mix(in srgb, var(--qpl-accent) 60%, transparent); outline: none; }
+
+.qpl-desc-n {
+    position: absolute;
+    right: 9px;
+    bottom: 5px;
+    font-size: 10.5px;
+    color: var(--qpl-muted);
+    pointer-events: none;
+    opacity: .8;
+}
+
+.qpl-dfoot {
+    height: 40px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px 0 12px;
+    border-top: 1px solid var(--qpl-line);
+}
+
+.qpl-dstate { flex: 1; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--qpl-muted); }
+.qpl-dstate.dirty { color: var(--qpl-accent); }
+.qpl-dstate.dirty::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--qpl-accent); }
+
+/* settings */
+.qpl-set { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 12px 12px; }
+.qpl-set h3 { margin: 10px 0 2px; font-size: 11px; font-weight: 500; letter-spacing: .06em; color: var(--qpl-muted); }
+
+.qpl-srow {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 12px 6px;
-    border-bottom: 1px solid #d8cef0;
-    background: #ede8f8;
-    flex-shrink: 0;
-    transition: background 0.15s, border-color 0.15s;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--qpl-line);
 }
 
-.qpl-header-title {
-    font-size: 0.82em;
-    font-weight: 700;
-    color: inherit;
-    opacity: 0.65;
-    user-select: none;
-    white-space: nowrap;
-}
+.qpl-srow .k { font-size: 12.5px; }
+.qpl-srow small { display: block; font-size: 11px; color: var(--qpl-muted); }
 
-.qpl-header-actions {
-    display: flex;
-    align-items: center;
-    gap: 3px;
-    flex-shrink: 0;
-}
+.qpl-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--qpl-hover); }
 
-/* 헤더 버튼 공통 — 24×22px으로 축소 */
-.qpl-view-btn,
-.qpl-theme-toggle-btn,
-.qpl-edit-btn {
+.qpl-seg button {
+    height: 24px;
+    padding: 0 9px;
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 22px;
+    gap: 5px;
+    border: 0;
     border-radius: 6px;
-    border: 1px solid color-mix(in srgb, var(--qpl-accent, #8868c0) 30%, transparent);
-    background: color-mix(in srgb, var(--qpl-accent, #8868c0) 8%, transparent);
-    color: inherit;
-    font-size: 0.75em;
-    line-height: 1;
-    cursor: pointer;
-    opacity: 0.55;
-    flex-shrink: 0;
-    transition: opacity 0.15s;
-}
-
-.qpl-view-btn:hover,
-.qpl-theme-toggle-btn:hover,
-.qpl-edit-btn:hover {
-    opacity: 0.9;
-}
-
-/* 현재 활성 뷰 버튼 — color/bg/border는 --qpl-accent CSS 변수로 처리 */
-.qpl-view-btn.active {
-    opacity: 1;
-    background: color-mix(in srgb, var(--qpl-accent, #8868c0) 16%, transparent);
-    border-color: color-mix(in srgb, var(--qpl-accent, #8868c0) 60%, transparent);
-    color: var(--qpl-accent, #8868c0);
-}
-
-/* 👤 버튼: 연결 없음=투명, 있음=CSS var accent */
-.qpl-char-btn          { background: transparent; }
-.qpl-char-btn.has-data {
-    opacity: 1;
-    background: color-mix(in srgb, var(--qpl-accent, #8868c0) 16%, transparent);
-    border-color: color-mix(in srgb, var(--qpl-accent, #8868c0) 60%, transparent);
-    color: var(--qpl-accent, #8868c0);
-}
-
-/* ── 테마 선택 바 ── */
-
-.qpl-theme-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-around;
-    padding: 4px 8px;
-    border-bottom: 1px solid rgba(128,128,128,0.15);
-    flex-shrink: 0;
-}
-
-/* ── 편집 완료 버튼 ── */
-
-.qpl-done-btn {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    border: 1px solid rgba(128,128,128,0.3);
-    border-radius: 6px;
-    color: inherit;
-    font-size: 0.72em;
-    font-weight: 700;
-    padding: 3px 10px;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: opacity 0.15s;
-}
-.qpl-done-btn:hover { opacity: 0.8; }
-
-/* ── 스크롤 목록 ── */
-
-.qpl-list {
-    overflow-y: auto;
-    height: calc(6.5 * 48px + 20px);
-    max-height: calc(6.5 * 48px + 20px);
-    padding: 4px 0;
-    position: relative;
-}
-
-.qpl-list::-webkit-scrollbar        { width: 4px; }
-.qpl-list::-webkit-scrollbar-track  { background: transparent; }
-.qpl-list::-webkit-scrollbar-thumb  { background: #c4b8e0; border-radius: 4px; }
-
-/* ── 힌트 ── */
-
-.qpl-hint {
-    padding: 6px 14px 8px;
-    font-size: 0.76em;
-    color: inherit;
-    opacity: 0.55;
-    user-select: none;
-    border-top: 1px solid rgba(128,128,128,0.15);
-    transition: border-color 0.15s;
-}
-
-/* 목록이 비어있을 때 힌트가 첫 요소면 위쪽 구분선 없앰 */
-.qpl-list > .qpl-hint:first-child { border-top: none; }
-
-.qpl-hint i { color: #c0a030; margin-right: 4px; }
-
-/* ── 페르소나 행 ── */
-
-.qpl-row {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 7px 10px;
-    margin: 1px 4px;
-    border-radius: 8px;
-    cursor: default;
-    transition: background 0.12s;
-    position: relative;
-    box-sizing: border-box;
-    background: transparent;
-}
-
-.qpl-row:hover      { background: rgba(120,100,180,0.08); }
-.qpl-row.qpl-active { /* background set by JS */ }
-
-.qpl-row.qpl-active::before {
-    content: '';
-    position: absolute;
-    left: 0; top: 20%; bottom: 20%;
-    width: 2px;
-    background: var(--qpl-active-bar, rgba(136,104,192,0.6));
-    opacity: 0.6;
-    border-radius: 2px;
-}
-
-/* ── 드래그 핸들 ── */
-
-.qpl-row.qpl-edit-mode { touch-action: pan-y; }
-
-.qpl-drag-handle {
-    flex-shrink: 0;
-    width: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: inherit;
-    opacity: 0.4;
-    cursor: grab;
-    font-size: 0.75em;
-    touch-action: none;
-    padding: 4px 0;
-    user-select: none;
-}
-.qpl-drag-handle:active { cursor: grabbing; }
-
-/* ── 아바타 ── */
-
-.qpl-avatar-wrap {
-    flex-shrink: 0;
-    width: 38px; height: 38px;
-    cursor: pointer;
-}
-.qpl-edit-mode .qpl-avatar-wrap { cursor: default; }
-
-.qpl-avatar {
-    width: 38px; height: 38px;
-    border-radius: 50%;
-    object-fit: cover;
-    object-position: center;
-    border: 1px solid rgba(128,128,128,0.25);
-    outline: 2px solid transparent;
-    transition: outline-color 0.15s;
-}
-
-.qpl-avatar.qpl-default         { outline-color: #c084b0; }
-body.square-avatars .qpl-avatar { border-radius: 4px; }
-body.big-avatars .qpl-avatar    { width: 46px; height: 46px; }
-body.big-avatars .qpl-avatar-wrap { width: 46px; height: 46px; }
-
-/* ── 이름 + 태그 ── */
-
-.qpl-info {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    cursor: pointer;
-    overflow: hidden;
-}
-.qpl-edit-mode .qpl-info { cursor: default; }
-
-.qpl-name {
-    font-size: 0.95em;
-    font-weight: 600;
-    white-space: normal;
-    word-break: break-word;
-    line-height: 1.3;
-    color: inherit;
-    width: 100%;
-}
-
-.qpl-tag {
-    font-size: 0.62em;
-    font-weight: 400;
-    background: color-mix(in srgb, var(--qpl-accent, #8868c0) 12%, transparent);
-    border: none;
-    border-radius: 4px;
-    padding: 1px 7px;
-    white-space: normal;
-    word-break: break-word;
-    line-height: 1.55;
-    color: var(--qpl-accent, #8868c0);
-    opacity: 0.7;
-    display: inline-block;
-    max-width: 100%;
-}
-
-/* ── 행 액션 버튼 그룹 (⭐ 👤 📌) ── */
-
-.qpl-row-actions {
-    display: flex;
-    align-items: center;
-    gap: 1px;
-    flex-shrink: 0;
-    opacity: 0;
-    transition: opacity 0.12s;
-}
-
-.qpl-row:hover .qpl-row-actions { opacity: 1; }
-
-/* active 버튼 있으면 그룹 항상 표시 */
-.qpl-row:has(.qpl-row-fav-btn.active) .qpl-row-actions,
-.qpl-row:has(.qpl-row-char-btn.active) .qpl-row-actions,
-.qpl-row:has(.qpl-pin-btn.active) .qpl-row-actions { opacity: 1; }
-
-.qpl-row-fav-btn,
-.qpl-row-char-btn,
-.qpl-pin-btn {
-    flex-shrink: 0;
     background: none;
-    border: none;
-    color: inherit;
     cursor: pointer;
-    width: 22px;
-    height: 22px;
-    padding: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 5px;
-    font-size: 0.75em;
-    line-height: 1;
-    opacity: 0.3;
-    transition: background 0.12s, opacity 0.12s;
+    font-size: 11.5px;
+    color: var(--qpl-muted) !important;
 }
 
-.qpl-row-fav-btn:hover,
-.qpl-row-char-btn:hover,
-.qpl-pin-btn:hover { opacity: 1; background: rgba(120,100,180,0.10); }
+.qpl-seg button[aria-pressed="true"] { background: var(--qpl-bg); color: var(--qpl-fg) !important; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+.qpl-shp { width: 12px; height: 12px; display: inline-block; background: currentColor; opacity: .7; }
 
-/* active 상태 고정색 */
-.qpl-row-fav-btn.active  { opacity: 1 !important; color: #e0a800 !important; }
-.qpl-row-char-btn.active { opacity: 1 !important; color: #8868c0 !important; }
-.qpl-pin-btn.active      { opacity: 1 !important; /* color: JS accent */ }
+.qpl-sw { display: flex; gap: 6px; }
 
-/* ── 즐겨찾기 별 (페르소나 패널) ── */
+.qpl-sw button {
+    position: relative;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    cursor: pointer;
+    box-shadow: 0 0 0 1px var(--qpl-line);
+}
+
+.qpl-sw button.theme { background: var(--SmartThemeQuoteColor); }
+.qpl-sw button.theme::after { content: "T"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 10px; font-weight: 700; color: var(--qpl-bg); }
+.qpl-sw button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--qpl-bg), 0 0 0 3.5px var(--qpl-fg); }
+
+.qpl-range { display: flex; align-items: center; gap: 8px; }
+.qpl-range input { width: 120px; margin: 0; accent-color: var(--qpl-accent); }
+.qpl-range output { width: 36px; text-align: right; font-size: 11.5px; color: var(--qpl-muted); font-variant-numeric: tabular-nums; }
+.qpl-ver { margin-top: 14px; text-align: center; font-size: 11px; color: var(--qpl-muted); }
+
+/* confirm */
+.qpl-ask {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    background: color-mix(in srgb, var(--qpl-bg) 70%, transparent);
+    backdrop-filter: blur(3px);
+}
+
+.qpl-ask-card {
+    width: 100%;
+    max-width: 290px;
+    display: grid;
+    gap: 4px;
+    padding: 14px;
+    background: var(--qpl-bg);
+    border: 1px solid var(--qpl-line);
+    border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .4);
+}
+
+.qpl-ask-card b { font-size: 13.5px; }
+.qpl-ask-card p { margin: 0 0 8px; font-size: 12px; color: var(--qpl-muted); }
+.qpl-ask-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+
+/* ── star in SillyTavern's persona panel ── */
 
 .qpl-fav-star {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    display: inline-grid;
+    place-items: center;
     flex-shrink: 0;
-    background: none;
-    border: none;
+    border: 0;
     border-radius: 50%;
-    width: 20px; height: 20px;
-    font-size: 0.78em;
+    background: none;
+    color: var(--SmartThemeEmColor);
+    font-size: .78em;
     cursor: pointer;
     opacity: 0;
-    transition: opacity 0.15s, color 0.15s;
-    color: #bbb;
-    padding: 0;
-    line-height: 1;
+    transition: opacity .15s;
 }
 
-.qpl-fav-star.active                                  { opacity: 1 !important; color: #e0a800 !important; }
-.avatar-container[data-avatar-id]:hover .qpl-fav-star { opacity: 0.6; }
-.qpl-fav-star:hover                                   { opacity: 1 !important; color: #e0a800 !important; }
+.avatar-container:hover .qpl-fav-star { opacity: .6; }
+.qpl-fav-star:hover { opacity: 1; }
+.qpl-fav-star.active { opacity: 1; color: var(--qpl-accent); }
 
-/* ── 캐릭터 연결 버튼 👤 (페르소나 패널) ── */
-
-.qpl-char-link-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    background: none;
-    border: none;
-    border-radius: 50%;
-    width: 20px; height: 20px;
-    font-size: 0.78em;
-    cursor: pointer;
-    opacity: 0;
-    transition: opacity 0.15s, color 0.15s;
-    color: #bbb;
-    padding: 0;
-    line-height: 1;
+@media (hover: none) {
+    .qpl-fav-star { opacity: .35; }
 }
 
-.qpl-char-link-btn.active                                  { opacity: 1 !important; color: #8868c0 !important; }
-.avatar-container[data-avatar-id]:hover .qpl-char-link-btn { opacity: 0.6; }
-.qpl-char-link-btn:hover                                   { opacity: 1 !important; color: #8868c0 !important; }
-
-/* ── 상세 패널 ── */
-
-.qpl-detail {
-    display: flex;
-    flex-direction: column;
-    height: calc(6.5 * 48px + 20px);
-    overflow: hidden;
-}
-
-.qpl-detail::-webkit-scrollbar        { width: 4px; }
-.qpl-detail::-webkit-scrollbar-track  { background: transparent; }
-.qpl-detail::-webkit-scrollbar-thumb  { background: #c4b8e0; border-radius: 4px; }
-
-.qpl-detail-inner {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    padding: 8px 10px 10px;
-    gap: 6px;
-    box-sizing: border-box;
-    overflow-y: auto;
-}
-
-.qpl-detail-empty {
-    padding: 24px;
-    text-align: center;
-    opacity: 0.35;
-    font-size: 0.82em;
-}
-
-/* ── 상단: [저장] [프사] [⭐👤📍] 3열 구조 ── */
-
-.qpl-detail-top {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 16px;
-    padding-top: 2px;
-}
-
-/* 왼쪽 열 - 💾 수정 내용 저장 버튼 */
-.qpl-detail-left-col {
-    flex: 1;
-    display: flex;
-    justify-content: flex-end;
-    align-items: center;
-}
-
-/* 오른쪽 열 - ⭐👤📍 */
-.qpl-detail-right-col {
-    flex: 1;
-    display: flex;
-    flex-direction: row;
-    gap: 6px;
-    justify-content: flex-start;
-    align-items: center;
-}
-
-/* 아바타 */
-.qpl-detail-avatar-wrap {
-    position: relative;
-    flex-shrink: 0;
-    width: 56px; height: 56px;
-    border-radius: 50%;
-    overflow: hidden;
-    border: 2px solid rgba(128,128,128,0.2);
-    transition: border-color 0.15s;
-    box-sizing: border-box;
-}
-.qpl-detail-avatar-wrap.qpl-detail-active {
-    border-color: var(--qpl-accent, #8868c0);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--qpl-accent, #8868c0) 30%, transparent);
-}
-
-.qpl-detail-avatar {
-    width: 100%; height: 100%;
-    object-fit: cover;
-    object-position: center;
-    display: block;
-}
-
-body.square-avatars .qpl-detail-avatar-wrap { border-radius: 6px; }
-
-
-/* 아이콘 전용 버튼 */
-.qpl-detail-icon-btn {
-    flex-shrink: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    background: none;
-    border: 1px solid rgba(128,128,128,0.2);
-    border-radius: 6px;
-    color: inherit;
-    cursor: pointer;
-    width: 26px;
-    height: 26px;
-    font-size: 0.76em;
-    line-height: 1;
-    opacity: 0.45;
-    transition: background 0.12s, opacity 0.12s;
-    white-space: nowrap;
-    box-sizing: border-box;
-}
-.qpl-detail-icon-btn span { font-size: 0.95em; }
-
-.qpl-detail-icon-btn:hover {
-    opacity: 0.9;
-    background: color-mix(in srgb, var(--qpl-accent, #8868c0) 8%, transparent);
-}
-
-.qpl-detail-icon-btn.active {
-    opacity: 1;
-    background: color-mix(in srgb, var(--qpl-accent, #8868c0) 12%, transparent);
-    border-color: color-mix(in srgb, var(--qpl-accent, #8868c0) 40%, transparent);
-    color: var(--qpl-accent, #8868c0);
-}
-
-/* 즐겨찾기 active → 별만 노란색, 배경/테두리 없음 (목록과 동일) */
-.qpl-detail-fav-btn.active {
-    color: #e0a800 !important;
-    border-color: rgba(128,128,128,0.2) !important;
-    background: none !important;
-    opacity: 1 !important;
-}
-
-/* 캐릭터 고정 active → 고정 보라색 #8868c0, 배경/테두리 없음 (목록과 동일) */
-.qpl-detail-char-btn.active {
-    color: #8868c0 !important;
-    border-color: rgba(128,128,128,0.2) !important;
-    background: none !important;
-    opacity: 1 !important;
-}
-
-/* 💾 저장 버튼 */
-.qpl-detail-save-btn {
-    flex-shrink: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    width: auto;
-    height: 26px;
-    padding: 0 10px;
-    border-radius: 6px;
-    border: 1px solid color-mix(in srgb, var(--qpl-accent, #8868c0) 40%, transparent);
-    background: color-mix(in srgb, var(--qpl-accent, #8868c0) 12%, transparent);
-    color: var(--qpl-accent, #8868c0);
-    font-size: 0.72em;
-    font-weight: 600;
-    cursor: pointer;
-    opacity: 0.7;
-    transition: opacity 0.12s, background 0.15s;
-    box-sizing: border-box;
-    white-space: nowrap;
-}
-.qpl-detail-save-btn:hover { opacity: 1; }
-.qpl-detail-save-btn.saved {
-    background: color-mix(in srgb, var(--qpl-accent, #8868c0) 28%, transparent);
-    opacity: 1;
-}
-
-/* ── 편집 필드 ── */
-
-.qpl-detail-fields {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    flex: 1;
-    min-height: 0;
-}
-
-/* 이름 표시 (읽기 전용) */
-.qpl-detail-name-display {
-    width: 100%;
-    font-size: 1.25em;
-    font-weight: 700;
-    color: inherit;
-    padding: 4px 9px;
-    box-sizing: border-box;
-    opacity: 0.85;
-    user-select: none;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    text-align: center;
-}
-
-.qpl-detail-tag-input {
-    width: 100%;
-    font-size: 0.8em;
-    color: inherit;
-    background: color-mix(in srgb, var(--qpl-accent, #8868c0) 5%, transparent);
-    border: 1px solid rgba(128,128,128,0.2);
-    border-radius: 6px;
-    padding: 5px 9px;
-    outline: none;
-    box-sizing: border-box;
-    transition: border-color 0.12s;
-}
-.qpl-detail-tag-input:focus {
-    border-color: color-mix(in srgb, var(--qpl-accent, #8868c0) 50%, transparent);
-}
-
-.qpl-detail-textarea {
-    width: 100%;
-    flex: 1;
-    min-height: 80px;
-    font-size: 0.76em;
-    line-height: 1.55;
-    color: inherit;
-    background: color-mix(in srgb, var(--qpl-accent, #8868c0) 5%, transparent);
-    border: 1px solid rgba(128,128,128,0.2);
-    border-radius: 6px;
-    padding: 6px 9px;
-    resize: none;
-    outline: none;
-    box-sizing: border-box;
-}
-.qpl-detail-textarea:focus {
-    border-color: color-mix(in srgb, var(--qpl-accent, #8868c0) 50%, transparent);
-}
-
-/* ── 이슈2: 이름·태그 input 포커스 시 키보드 흰 여백 억제 ── */
-.qpl-detail-tag-input,
-.qpl-detail-textarea {
-    -webkit-user-select: text;
-    user-select: text;
-    /* 키보드 올라올 때 페이지 스크롤 방지 */
-    touch-action: manipulation;
-}
-
-/* ── 이슈6: 길게 누르기 컨텍스트 메뉴 방지 ── */
-.qpl-row {
-    -webkit-touch-callout: none;
-    -webkit-user-select: none;
-    user-select: none;
+@media (prefers-reduced-motion: reduce) {
+    #qplMenu *, .qpl-fav-star { transition: none !important; }
 }
