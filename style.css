@@ -62,7 +62,9 @@
     bottom: calc(100% + 8px);
     z-index: 3000;
     width: min(calc(100% - 8px), 400px);
-    height: min(384px, calc(100dvh - var(--topBarBlockSize, 40px) - var(--bottomFormBlockSize, 40px) - 40px));
+    height: min(384px, calc(100dvh - var(--topBarBlockSize, 40px) - max(var(--bottomFormBlockSize, 40px) + 40px, var(--qpl-kb, 0px) + 24px)));
+    transform: translateY(calc(-1 * var(--qpl-lift, 0px)));
+    transition: transform .2s ease-out;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -674,5 +676,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    #qplMenu *, .qpl-fav-star { transition: none !important; }
+    #qplMenu, #qplMenu *, .qpl-fav-star { transition: none !important; }
 }
