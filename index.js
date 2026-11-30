@@ -5,7 +5,7 @@ import * as personas from '../../../personas.js';
 
 const MODULE = 'Persona-Quick-List';
 const OLD_MODULE = 'Quick-Persona-List';
-const VERSION = '2.1.2';
+const VERSION = '2.1.3';
 const DEFAULT_AVATAR = 'img/user-default.png';
 const LIST_VIEWS = ['all', 'fav', 'char'];
 const ACCENTS = [
@@ -1276,8 +1276,59 @@ function openMenu() {
     const host = document.getElementById('form_sheld');
     if (host) host.appendChild(menuEl); else document.body.appendChild(menuEl);
     menuEl.classList.toggle('floating', !host);
+    menuEl.addEventListener('focusin', onFieldFocus);
+    menuEl.addEventListener('focusout', onFieldBlur);
     render();
 }
+
+// ─── on-screen keyboard ──────────────────────────────────────────────────────
+// Normally the keyboard shrinks the whole page and the browser pans it to reveal the focused
+// field, which on mobile flashes black and moves the chat. While a popup field is focused we ask
+// the browser to overlay the keyboard instead (VirtualKeyboard API) and lift only the popup.
+
+const keyboard = navigator.virtualKeyboard;
+const isEditable = el => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type !== 'range' && el.type !== 'file');
+let keyboardOwned = false;
+let keyboardRelease = 0;
+
+function setKeyboardOverlay(on) {
+    if (!keyboard) return;
+    clearTimeout(keyboardRelease);
+    if (on === keyboardOwned) return;
+    keyboardOwned = on;
+    keyboard.overlaysContent = on;
+    if (!on) liftMenu(0);
+}
+
+function liftMenu(height) {
+    if (!menuEl) return;
+    const bar = document.getElementById('form_sheld')?.offsetHeight ?? 0;
+    menuEl.style.setProperty('--qpl-kb', `${Math.round(height)}px`);
+    menuEl.style.setProperty('--qpl-lift', `${Math.max(0, Math.round(height - bar))}px`);
+}
+
+function onKeyboardGeometry() {
+    if (!keyboardOwned) return;
+    const height = keyboard.boundingRect?.height ?? 0;
+    liftMenu(height);
+    if (height === 0 && !menuEl?.contains(document.activeElement)) setKeyboardOverlay(false);
+}
+
+function onFieldFocus(e) {
+    if (keyboard && isEditable(e.target)) setKeyboardOverlay(true);
+}
+
+function onFieldBlur(e) {
+    if (!keyboardOwned) return;
+    const next = e.relatedTarget;
+    if (next && menuEl?.contains(next)) return;
+    if (next && isEditable(next)) return setKeyboardOverlay(false);
+    // Let the keyboard finish hiding before giving layout control back, or the page would resize mid-animation.
+    clearTimeout(keyboardRelease);
+    keyboardRelease = setTimeout(() => setKeyboardOverlay(false), 700);
+}
+
+keyboard?.addEventListener('geometrychange', onKeyboardGeometry);
 
 function closeMenu() {
     if (!state.open) return;
@@ -1285,6 +1336,7 @@ function closeMenu() {
         state.open = false;
         clearPress();
         if (state.draft?.preview) URL.revokeObjectURL(state.draft.preview);
+        setKeyboardOverlay(false);
         menuEl?.remove();
         menuEl = null;
         lastHeader = '';
