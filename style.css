@@ -55,6 +55,7 @@
     --qpl-bg: var(--SmartThemeBlurTintColor);
     --qpl-line: color-mix(in srgb, var(--qpl-fg) 11%, transparent);
     --qpl-hover: color-mix(in srgb, var(--qpl-fg) 7%, transparent);
+    position: fixed;
     z-index: 30000;
     width: min(calc(100vw - 16px), 400px);
     height: min(384px, 70dvh);
@@ -155,6 +156,10 @@
     gap: 2px;
 }
 
+.qpl-filter { flex-shrink: 0; padding: 7px 8px 2px; }
+.qpl-filter .qpl-seg { display: flex; }
+.qpl-filter .qpl-seg button { flex: 1; justify-content: center; }
+
 .qpl-list::-webkit-scrollbar { width: 4px; }
 .qpl-list::-webkit-scrollbar-thumb { background: var(--qpl-line); border-radius: 4px; }
 
@@ -211,15 +216,15 @@
 .qpl-ra-wrap { display: flex; flex-shrink: 0; }
 
 .qpl-ra {
-    width: 26px;
-    height: 28px;
+    width: 21px;
+    height: 24px;
     display: grid;
     place-items: center;
     border: 0;
     border-radius: 6px;
     background: none;
     cursor: pointer;
-    font-size: 11px;
+    font-size: 9px;
     opacity: .2;
 }
 
@@ -376,6 +381,7 @@
 .qpl-ia:hover { opacity: .7; background: var(--qpl-hover); }
 .qpl-ia.on { opacity: 1; color: var(--qpl-accent) !important; }
 .qpl-ia.has { opacity: .75; }
+.qpl-ia.qpl-del { opacity: .85; }
 .qpl-ia.qpl-del:hover { opacity: 1; color: #e0605a !important; }
 
 .qpl-cnt {
