@@ -5,7 +5,7 @@ import * as personas from '../../../personas.js';
 
 const MODULE = 'Persona-Quick-List';
 const OLD_MODULE = 'Quick-Persona-List';
-const VERSION = '2.1.1';
+const VERSION = '2.1.2';
 const DEFAULT_AVATAR = 'img/user-default.png';
 const LIST_VIEWS = ['all', 'fav', 'char'];
 const ACCENTS = [
@@ -814,7 +814,6 @@ function setView(view) {
             loadDraft();
         }
         render();
-        schedulePosition();
     });
 }
 
@@ -1134,7 +1133,6 @@ function onInput(e) {
         menuEl.style.setProperty('--qpl-zoom', String(ui().scale / 100));
         menuEl.querySelector('#qpl-scale-out').textContent = `${t.value}%`;
         saveSettings();
-        schedulePosition();
         return;
     }
     if (!state.draft) return;
@@ -1242,65 +1240,6 @@ function applyAccent() {
     else root.style.setProperty('--qpl-accent-custom', a);
 }
 
-const MAX_HEIGHT = 384;
-const MIN_HEIGHT = 200;
-const GAP = 8;
-/** Share of the screen an on-screen keyboard can cover; touch layouts keep the popup above it. */
-const KEYBOARD_SHARE = 0.45;
-const isTouch = () => window.matchMedia?.('(pointer: coarse)').matches ?? false;
-let fullHeight = 0;
-let lastWidth = 0;
-let followUntil = 0;
-let followFrame = 0;
-
-/**
- * Touch: the popup sits under the top bar and is sized to stay above the keyboard, so opening or
- * closing the keyboard never moves it. Desktop: it sits above the bottom-bar button.
- */
-function positionMenu() {
-    const btn = document.getElementById('qplBtn');
-    if (!menuEl || !btn) return;
-    const width = menuEl.offsetWidth;
-    let top;
-    let left;
-    let height;
-    if (isTouch()) {
-        if (window.innerWidth !== lastWidth) {
-            lastWidth = window.innerWidth;
-            fullHeight = 0;
-        }
-        fullHeight = Math.max(fullHeight, window.innerHeight);
-        const bar = document.getElementById('top-settings-holder') ?? document.getElementById('top-bar');
-        top = Math.max(GAP, (bar?.getBoundingClientRect().bottom ?? 0) + GAP);
-        height = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, fullHeight * (1 - KEYBOARD_SHARE) - top - GAP));
-        left = (window.innerWidth - width) / 2;
-    } else {
-        const r = btn.getBoundingClientRect();
-        height = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, r.top - GAP * 2));
-        left = Math.min(Math.max(r.left, GAP), window.innerWidth - width - GAP);
-        top = Math.max(GAP, r.top - GAP - height);
-    }
-    const st = menuEl.style;
-    st.height = `${Math.round(height)}px`;
-    st.left = `${Math.round(left)}px`;
-    st.top = `${Math.round(top)}px`;
-}
-
-function schedulePosition(duration = 300) {
-    followUntil = Math.max(followUntil, performance.now() + duration);
-    if (followFrame) return;
-    const tick = () => {
-        positionMenu();
-        followFrame = state.open && performance.now() < followUntil ? requestAnimationFrame(tick) : 0;
-    };
-    followFrame = requestAnimationFrame(tick);
-}
-
-function onViewportChange() {
-    if (isTouch() && window.innerWidth === lastWidth) return;
-    schedulePosition();
-}
-
 function openMenu() {
     if (state.open) return;
     state.open = true;
@@ -1333,10 +1272,11 @@ function openMenu() {
             img.src = DEFAULT_AVATAR;
         }
     }, true);
-    document.body.appendChild(menuEl);
+    // Living inside the bottom form, the popup moves in the same layout pass as the bar when the keyboard opens.
+    const host = document.getElementById('form_sheld');
+    if (host) host.appendChild(menuEl); else document.body.appendChild(menuEl);
+    menuEl.classList.toggle('floating', !host);
     render();
-    positionMenu();
-    window.addEventListener('resize', onViewportChange);
 }
 
 function closeMenu() {
@@ -1344,9 +1284,6 @@ function closeMenu() {
     guard(() => {
         state.open = false;
         clearPress();
-        cancelAnimationFrame(followFrame);
-        followFrame = 0;
-        window.removeEventListener('resize', onViewportChange);
         if (state.draft?.preview) URL.revokeObjectURL(state.draft.preview);
         menuEl?.remove();
         menuEl = null;

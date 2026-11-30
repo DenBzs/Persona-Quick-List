@@ -49,16 +49,20 @@
 
 /* ── popup ── */
 
+#form_sheld { position: relative; }
+
 #qplMenu {
     --qpl-fg: var(--SmartThemeBodyColor);
     --qpl-muted: var(--SmartThemeEmColor);
     --qpl-bg: var(--SmartThemeBlurTintColor);
     --qpl-line: color-mix(in srgb, var(--qpl-fg) 11%, transparent);
     --qpl-hover: color-mix(in srgb, var(--qpl-fg) 7%, transparent);
-    position: fixed;
-    z-index: 30000;
-    width: min(calc(100vw - 16px), 400px);
-    height: min(384px, 70dvh);
+    position: absolute;
+    left: 4px;
+    bottom: calc(100% + 8px);
+    z-index: 3000;
+    width: min(calc(100% - 8px), 400px);
+    height: min(384px, calc(100dvh - var(--topBarBlockSize, 40px) - var(--bottomFormBlockSize, 40px) - 40px));
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -73,6 +77,7 @@
     text-align: left;
 }
 
+#qplMenu.floating { position: fixed; left: 8px; bottom: 72px; width: min(calc(100vw - 16px), 400px); }
 #qplMenu.busy { cursor: progress; }
 #qplMenu.busy .qpl-body { pointer-events: none; opacity: .7; }
 #qplMenu > .qpl-head, #qplMenu > .qpl-body { zoom: var(--qpl-zoom, 1); }
