@@ -5,7 +5,7 @@ import * as personas from '../../../personas.js';
 
 const MODULE = 'Persona-Quick-List';
 const OLD_MODULE = 'Quick-Persona-List';
-const VERSION = '2.1.4';
+const VERSION = '2.0.0';
 const DEFAULT_AVATAR = 'img/user-default.png';
 const LIST_VIEWS = ['all', 'fav', 'char'];
 const ACCENTS = [
@@ -19,7 +19,7 @@ const ACCENTS = [
 const UI_DEFAULTS = {
     accent: 'theme',
     btnShape: 'rounded',
-    lockMark: 'badge',
+    lockMark: 'ring',
     tap: 'single',
     openTo: 'detail',
     group: 'on',
@@ -59,6 +59,7 @@ function settings() {
     if (!s.charOrder || typeof s.charOrder !== 'object') s.charOrder = {};
     if (!s.auOrder || typeof s.auOrder !== 'object') s.auOrder = {};
     s.ui = { ...UI_DEFAULTS, ...(s.ui ?? {}) };
+    if (s.ui.lockMark === 'badge') s.ui.lockMark = 'ring';
     if (!LIST_VIEWS.includes(s.lastView)) s.lastView = 'all';
 
     migrateCharLinks(s);
@@ -745,7 +746,7 @@ function settingsHTML() {
         <div class="qpl-srow"><span class="k">하단 버튼 모양</span>
             ${seg('btnShape', [['circle', `${shape('50%')}원`], ['rounded', `${shape('3px')}둥근`], ['square', `${shape('0')}네모`]])}</div>
         <div class="qpl-srow"><span class="k">채팅 고정 표시<small>하단 버튼에 보이는 방식</small></span>
-            ${seg('lockMark', [['badge', '핀'], ['ring', '테두리'], ['none', '안 함']])}</div>
+            ${seg('lockMark', [['ring', '테두리'], ['none', '안 함']])}</div>
         <h3>목록</h3>
         <div class="qpl-srow"><span class="k">같은 이름 묶기<small>이름이 같으면 AU로 묶어 보여줘요</small></span>
             ${seg('group', [['on', '켜기'], ['off', '끄기']])}</div>
@@ -1349,7 +1350,7 @@ function addButton() {
     btn.tabIndex = 0;
     btn.setAttribute('role', 'button');
     btn.setAttribute('aria-label', '페르소나QL 열기');
-    btn.innerHTML = `<img id="qplBtnImg" alt="" src="${DEFAULT_AVATAR}"><span class="qpl-lockmark">${icon('thumbtack')}</span>`;
+    btn.innerHTML = `<img id="qplBtnImg" alt="" src="${DEFAULT_AVATAR}">`;
     btn.querySelector('img').addEventListener('error', e => {
         const img = e.currentTarget;
         if (img.dataset.fallback) return;

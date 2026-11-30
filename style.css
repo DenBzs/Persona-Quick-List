@@ -27,20 +27,6 @@
 
 #qplBtn:focus-visible { outline: 2px solid var(--qpl-accent); outline-offset: 2px; border-radius: var(--qpl-r); }
 
-#qplBtn .qpl-lockmark { display: none; }
-
-#qplBtn.locked[data-mark="badge"] .qpl-lockmark {
-    display: block;
-    position: absolute;
-    right: 1px;
-    top: -3px;
-    font-size: 9px;
-    line-height: 1;
-    color: var(--qpl-accent);
-    pointer-events: none;
-    filter: drop-shadow(0 0 1px var(--SmartThemeBlurTintColor)) drop-shadow(0 0 1px var(--SmartThemeBlurTintColor)) drop-shadow(0 1px 1px rgba(0, 0, 0, .35));
-}
-
 #qplBtn.locked[data-mark="ring"] #qplBtnImg {
     box-shadow: 0 0 0 2px var(--SmartThemeBlurTintColor), 0 0 0 3.5px var(--qpl-accent);
 }
