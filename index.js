@@ -5,7 +5,7 @@ import * as personas from '../../../personas.js';
 
 const MODULE = 'Persona-Quick-List';
 const OLD_MODULE = 'Quick-Persona-List';
-const VERSION = '2.1.0';
+const VERSION = '2.1.1';
 const DEFAULT_AVATAR = 'img/user-default.png';
 const LIST_VIEWS = ['all', 'fav', 'char'];
 const ACCENTS = [
@@ -516,11 +516,27 @@ function guard(next) {
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const icon = (name, extra = '') => `<i class="fa-solid fa-${name}${extra}" aria-hidden="true"></i>`;
 
+let lastHeader = '';
+
 function render() {
     if (!menuEl) return;
     menuEl.style.setProperty('--qpl-zoom', String(ui().scale / 100));
     const body = state.view === 'detail' ? detailHTML() : state.view === 'settings' ? settingsHTML() : listHTML();
-    menuEl.innerHTML = `${headerHTML()}<div class="qpl-body">${body}</div>`;
+    const header = headerHTML();
+    const bodyEl = menuEl.querySelector(':scope > .qpl-body');
+    if (bodyEl && header === lastHeader) {
+        menuEl.querySelector(':scope > .qpl-ask')?.remove();
+        bodyEl.innerHTML = body;
+    } else {
+        menuEl.innerHTML = `${header}<div class="qpl-body">${body}</div>`;
+        lastHeader = header;
+    }
+    for (const tab of menuEl.querySelectorAll('.qpl-tab')) {
+        const on = state.view === tab.dataset.view && !(state.create && tab.dataset.view === 'detail');
+        tab.classList.toggle('on', on);
+        tab.classList.toggle('has', tab.dataset.has === 'true');
+        tab.setAttribute('aria-pressed', String(on));
+    }
     const list = menuEl.querySelector('.qpl-list');
     if (list) list.scrollTop = scrollMemo;
     syncFooter();
@@ -545,8 +561,7 @@ function headerHTML() {
         { v: 'fav', ic: 'star', label: '즐겨찾기', has: settings().favorites.some(exists) },
         { v: 'char', ic: 'user', label: target ? `${target.name} 연결` : '캐릭터 연결', has: linkedIds().length > 0 },
     ];
-    const on = v => state.view === v && !(v === 'detail' && state.create);
-    const tab = t => `<button class="qpl-tab${on(t.v) ? ' on' : ''}${t.has ? ' has' : ''}" data-view="${t.v}" title="${esc(t.label)}" aria-label="${esc(t.label)}" aria-pressed="${on(t.v)}">${icon(t.ic)}</button>`;
+    const tab = t => `<button class="qpl-tab" data-view="${t.v}" data-has="${!!t.has}" title="${esc(t.label)}" aria-label="${esc(t.label)}">${icon(t.ic)}</button>`;
     return `<div class="qpl-head">
         <div class="qpl-brand">${icon('masks-theater')}페르소나QL</div>
         ${tabs.map(tab).join('')}
@@ -566,7 +581,7 @@ function rowHTML(id, { edit = false, auIndex = -1 } = {}) {
     const fav = isFav(id);
     return `<div class="qpl-row${cur ? ' cur' : ''}${au ? ' au' : ''}" data-id="${esc(id)}">
         ${edit ? `<span class="qpl-drag" aria-label="끌어서 순서 변경">${icon('grip-vertical')}</span>` : ''}
-        <span class="qpl-av"><img src="${esc(imgUrl(id))}" alt="" loading="lazy" decoding="async"></span>
+        <span class="qpl-av"><img src="${esc(imgUrl(id))}" alt=""></span>
         <span class="qpl-txt"><span class="qpl-name">${esc(title)}</span>${sub ? `<span class="qpl-tag">${esc(sub)}</span>` : ''}</span>
         ${edit ? '' : `<span class="qpl-ra-wrap">
             <button class="qpl-ra${fav ? ' on' : ''}" data-ra="fav" title="즐겨찾기" aria-label="즐겨찾기" aria-pressed="${fav}">${icon('star')}</button>
@@ -582,7 +597,7 @@ function groupHTML(key, members) {
     const open = state.expanded.has(key);
     const sub = cur ? `지금: ${auLabel(cur, members.indexOf(cur))}` : `AU ${members.length}개`;
     let html = `<div class="qpl-row qpl-grp${cur && !open ? ' cur' : ''}" data-id="${esc(rep)}" data-group="${esc(key)}" aria-expanded="${open}">
-        <span class="qpl-av"><img src="${esc(imgUrl(rep))}" alt="" loading="lazy" decoding="async"><span class="qpl-count">${members.length}</span></span>
+        <span class="qpl-av"><img src="${esc(imgUrl(rep))}" alt=""><span class="qpl-count">${members.length}</span></span>
         <span class="qpl-txt"><span class="qpl-name">${esc(key)}</span><span class="qpl-tag">${esc(sub)}</span></span>
         <span class="qpl-chev">${icon(open ? 'chevron-up' : 'chevron-down')}</span>
     </div>`;
@@ -684,7 +699,7 @@ function detailHTML() {
         </div>`;
         if (state.connOpen) {
             pop = `<div class="qpl-cpop"><div class="qpl-cpop-h">연결된 캐릭터 ${conns.length}</div>${conns.length
-                ? `<div class="qpl-cpop-l">${conns.map(c => `<div class="qpl-cpop-i${c.current ? ' me' : ''}">${c.img ? `<img src="${esc(c.img)}" alt="" loading="lazy">` : `<span class="qpl-cpop-g">${icon('users')}</span>`}<span>${esc(c.name)}</span>${c.current ? '<em>지금 채팅</em>' : ''}</div>`).join('')}</div>`
+                ? `<div class="qpl-cpop-l">${conns.map(c => `<div class="qpl-cpop-i${c.current ? ' me' : ''}">${c.img ? `<img src="${esc(c.img)}" alt="">` : `<span class="qpl-cpop-g">${icon('users')}</span>`}<span>${esc(c.name)}</span>${c.current ? '<em>지금 채팅</em>' : ''}</div>`).join('')}</div>`
                 : '<div class="qpl-cpop-e">연결된 캐릭터가 없어요</div>'}</div>`;
         }
         const idx = sibs.indexOf(id);
@@ -1228,32 +1243,50 @@ function applyAccent() {
 }
 
 const MAX_HEIGHT = 384;
-const MIN_HEIGHT = 160;
+const MIN_HEIGHT = 200;
 const GAP = 8;
+/** Share of the screen an on-screen keyboard can cover; touch layouts keep the popup above it. */
+const KEYBOARD_SHARE = 0.45;
+const isTouch = () => window.matchMedia?.('(pointer: coarse)').matches ?? false;
+let fullHeight = 0;
+let lastWidth = 0;
 let followUntil = 0;
 let followFrame = 0;
 
-/** Keeps the popup above the bottom-bar button and inside the visible viewport. */
+/**
+ * Touch: the popup sits under the top bar and is sized to stay above the keyboard, so opening or
+ * closing the keyboard never moves it. Desktop: it sits above the bottom-bar button.
+ */
 function positionMenu() {
     const btn = document.getElementById('qplBtn');
     if (!menuEl || !btn) return;
-    const r = btn.getBoundingClientRect();
-    const vv = window.visualViewport;
-    const viewTop = vv ? vv.offsetTop : 0;
-    const viewLeft = vv ? vv.offsetLeft : 0;
-    const viewWidth = vv ? vv.width : window.innerWidth;
     const width = menuEl.offsetWidth;
-    const height = Math.round(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, r.top - viewTop - GAP * 2)));
-    const left = Math.round(Math.min(Math.max(r.left, viewLeft + GAP), viewLeft + viewWidth - width - GAP));
-    const top = Math.round(Math.max(viewTop + GAP, r.top - GAP - height));
+    let top;
+    let left;
+    let height;
+    if (isTouch()) {
+        if (window.innerWidth !== lastWidth) {
+            lastWidth = window.innerWidth;
+            fullHeight = 0;
+        }
+        fullHeight = Math.max(fullHeight, window.innerHeight);
+        const bar = document.getElementById('top-settings-holder') ?? document.getElementById('top-bar');
+        top = Math.max(GAP, (bar?.getBoundingClientRect().bottom ?? 0) + GAP);
+        height = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, fullHeight * (1 - KEYBOARD_SHARE) - top - GAP));
+        left = (window.innerWidth - width) / 2;
+    } else {
+        const r = btn.getBoundingClientRect();
+        height = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, r.top - GAP * 2));
+        left = Math.min(Math.max(r.left, GAP), window.innerWidth - width - GAP);
+        top = Math.max(GAP, r.top - GAP - height);
+    }
     const st = menuEl.style;
-    if (st.height !== `${height}px`) st.height = `${height}px`;
-    if (st.left !== `${left}px`) st.left = `${left}px`;
-    if (st.top !== `${top}px`) st.top = `${top}px`;
+    st.height = `${Math.round(height)}px`;
+    st.left = `${Math.round(left)}px`;
+    st.top = `${Math.round(top)}px`;
 }
 
-/** Re-positions every frame for a short while, so the popup moves together with the keyboard animation. */
-function schedulePosition(duration = 450) {
+function schedulePosition(duration = 300) {
     followUntil = Math.max(followUntil, performance.now() + duration);
     if (followFrame) return;
     const tick = () => {
@@ -1263,7 +1296,10 @@ function schedulePosition(duration = 450) {
     followFrame = requestAnimationFrame(tick);
 }
 
-const onViewportChange = () => schedulePosition();
+function onViewportChange() {
+    if (isTouch() && window.innerWidth === lastWidth) return;
+    schedulePosition();
+}
 
 function openMenu() {
     if (state.open) return;
@@ -1297,13 +1333,9 @@ function openMenu() {
             img.src = DEFAULT_AVATAR;
         }
     }, true);
-    menuEl.addEventListener('focusin', onViewportChange);
-    menuEl.addEventListener('focusout', onViewportChange);
     document.body.appendChild(menuEl);
     render();
     positionMenu();
-    window.visualViewport?.addEventListener('resize', onViewportChange);
-    window.visualViewport?.addEventListener('scroll', onViewportChange);
     window.addEventListener('resize', onViewportChange);
 }
 
@@ -1314,12 +1346,11 @@ function closeMenu() {
         clearPress();
         cancelAnimationFrame(followFrame);
         followFrame = 0;
-        window.visualViewport?.removeEventListener('resize', onViewportChange);
-        window.visualViewport?.removeEventListener('scroll', onViewportChange);
         window.removeEventListener('resize', onViewportChange);
         if (state.draft?.preview) URL.revokeObjectURL(state.draft.preview);
         menuEl?.remove();
         menuEl = null;
+        lastHeader = '';
     });
 }
 
