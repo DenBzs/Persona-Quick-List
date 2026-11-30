@@ -5,7 +5,7 @@ import * as personas from '../../../personas.js';
 
 const MODULE = 'Persona-Quick-List';
 const OLD_MODULE = 'Quick-Persona-List';
-const VERSION = '2.1.3';
+const VERSION = '2.1.4';
 const DEFAULT_AVATAR = 'img/user-default.png';
 const LIST_VIEWS = ['all', 'fav', 'char'];
 const ACCENTS = [
@@ -27,7 +27,6 @@ const UI_DEFAULTS = {
     allMode: 'name',
 };
 
-// ─── settings ────────────────────────────────────────────────────────────────
 
 function ctx() {
     return SillyTavern.getContext();
@@ -67,10 +66,10 @@ function settings() {
     return s;
 }
 
-/** v1 kept character links in its own storage; v2 uses SillyTavern's persona connections. */
+/** Moves v1's own character links into SillyTavern's persona connections. */
 function migrateCharLinks(s) {
     const old = s.charPersonas;
-    if (!old || typeof old !== 'object') return;
+    if (!old || typeof old !== 'object' || !personaIds().length) return;
     let moved = 0;
     for (const [charAvatar, ids] of Object.entries(old)) {
         if (!Array.isArray(ids)) continue;
@@ -92,7 +91,6 @@ function migrateCharLinks(s) {
 
 const ui = () => settings().ui;
 
-// ─── persona data ────────────────────────────────────────────────────────────
 
 const currentAvatar = () => personas.user_avatar;
 const nameOf = id => power_user.personas?.[id] ?? id;
@@ -150,7 +148,6 @@ function imgUrl(id) {
 }
 const avatarBust = new Map();
 
-// ─── favorites / connections / chat lock ─────────────────────────────────────
 
 const isFav = id => settings().favorites.includes(id);
 
@@ -165,7 +162,7 @@ function toggleFav(id) {
 function currentConnection() {
     try {
         if (typeof personas.getCurrentConnectionObj === 'function') return personas.getCurrentConnectionObj();
-    } catch { /* fall through */ }
+    } catch { /* use the fallback below */ }
     const c = ctx();
     if (c.groupId) return { type: 'group', id: c.groupId };
     const avatar = c.characters?.[Number(c.characterId)]?.avatar;
@@ -239,7 +236,7 @@ const lockedPersona = () => ctx().chatMetadata?.persona ?? null;
 
 async function togglePin(id) {
     const c = ctx();
-    if (!c.chatId) {
+    if (!(c.chatId ?? c.getCurrentChatId?.())) {
         toastr.warning('채팅을 연 다음 고정할 수 있어요.');
         return;
     }
@@ -266,14 +263,13 @@ async function applyPersona(id, { quiet = false } = {}) {
     if (prev === id) return;
     await personas.setUserAvatar(id, { toastPersonaNameChange: false });
     updateButton();
-    if (quiet) return;
+    if (quiet || !exists(prev)) return;
     toastr.info('눌러서 되돌리기', `${nameOf(id)}(으)로 바꿨어요`, {
         timeOut: 3500,
-        onclick: () => { applyPersona(prev, { quiet: true }).then(render); },
+        onclick: () => { if (exists(prev)) applyPersona(prev, { quiet: true }).then(render); },
     });
 }
 
-// ─── server operations ───────────────────────────────────────────────────────
 
 function uploadHeaders() {
     const h = getRequestHeaders();
@@ -417,6 +413,7 @@ async function deletePersona(id) {
 
 async function savePersona(id, { name, title, description }, renameIds) {
     const renamed = name !== nameOf(id);
+    const oldKey = groupKey(id);
     if (renamed) {
         for (const x of renameIds) {
             const oldName = nameOf(x);
@@ -425,7 +422,6 @@ async function savePersona(id, { name, title, description }, renameIds) {
             try { await eventSource.emit(event_types.PERSONA_RENAMED, { avatarId: x, oldName, newName: name }); } catch { /* older ST */ }
         }
         const s = settings();
-        const oldKey = groupKey(id);
         if (s.auOrder[oldKey] && renameIds.length > 1) {
             s.auOrder[name.trim()] = s.auOrder[oldKey];
             delete s.auOrder[oldKey];
@@ -452,7 +448,6 @@ async function savePersona(id, { name, title, description }, renameIds) {
     updateButton();
 }
 
-// ─── popup state ─────────────────────────────────────────────────────────────
 
 const state = {
     open: false,
@@ -511,7 +506,6 @@ function guard(next) {
     );
 }
 
-// ─── rendering ───────────────────────────────────────────────────────────────
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const icon = (name, extra = '') => `<i class="fa-solid fa-${name}${extra}" aria-hidden="true"></i>`;
@@ -525,7 +519,6 @@ function render() {
     const header = headerHTML();
     const bodyEl = menuEl.querySelector(':scope > .qpl-body');
     if (bodyEl && header === lastHeader) {
-        menuEl.querySelector(':scope > .qpl-ask')?.remove();
         bodyEl.innerHTML = body;
     } else {
         menuEl.innerHTML = `${header}<div class="qpl-body">${body}</div>`;
@@ -542,7 +535,6 @@ function render() {
     syncFooter();
 }
 
-/** Re-render while keeping what the user is typing in the detail form. */
 function renderKeepScroll() {
     const list = menuEl?.querySelector('.qpl-list');
     if (list) scrollMemo = list.scrollTop;
@@ -689,7 +681,7 @@ function detailHTML() {
         const target = currentChatTarget();
         acts = `<div class="qpl-acts">
             <button class="qpl-ia${isCur ? ' on' : ''}" data-act="apply" title="${isCur ? '적용 중' : '이 페르소나로 바꾸기'}" aria-label="${isCur ? '적용 중' : '이 페르소나로 바꾸기'}" aria-pressed="${isCur}">${icon('circle-check')}</button>
-            <button class="qpl-ia${conns.length ? ' has' : ''}" data-act="conn" title="연결된 캐릭터" aria-label="연결된 캐릭터 ${conns.length}" aria-expanded="${state.connOpen}">${icon('link')}${conns.length ? `<span class="qpl-cnt">${conns.length}</span>` : ''}</button>
+            <button class="qpl-ia qpl-conn${conns.length ? ' has' : ''}" data-act="conn" title="연결된 캐릭터" aria-label="연결된 캐릭터 ${conns.length}" aria-expanded="${state.connOpen}">${icon('link')}${conns.length ? `<span class="qpl-cnt">${conns.length}</span>` : ''}</button>
             <span class="qpl-asep"></span>
             <button class="qpl-ia${fav ? ' on' : ''}" data-act="fav" title="즐겨찾기" aria-label="즐겨찾기" aria-pressed="${fav}">${icon('star')}</button>
             <button class="qpl-ia${linked ? ' on' : ''}" data-act="link" title="${esc(target ? `${target.name}에 연결` : '지금 캐릭터에 연결')}" aria-label="지금 캐릭터에 연결" aria-pressed="${linked}">${icon('user')}</button>
@@ -795,7 +787,6 @@ function ask(title, text, buttons) {
     el.querySelector('[data-i="0"]')?.focus();
 }
 
-// ─── actions ─────────────────────────────────────────────────────────────────
 
 function setView(view) {
     if (state.view === view && !state.create) return;
@@ -975,7 +966,6 @@ function toggleAuEdit() {
     }
 }
 
-// ─── events ──────────────────────────────────────────────────────────────────
 
 const press = { timer: null, fired: false, moved: false, x: 0, y: 0 };
 let lastListScroll = 0;
@@ -1162,7 +1152,6 @@ function onChange(e) {
     }
 }
 
-// ─── drag to reorder (favorites / character tab / AU menu) ───────────────────
 
 const listDrag = { active: false };
 const auDrag = { active: false, justEnded: false };
@@ -1231,7 +1220,6 @@ function finishOrder() {
     render();
 }
 
-// ─── popup open / close ──────────────────────────────────────────────────────
 
 function applyAccent() {
     const a = ui().accent;
@@ -1272,7 +1260,7 @@ function openMenu() {
             img.src = DEFAULT_AVATAR;
         }
     }, true);
-    // Living inside the bottom form, the popup moves in the same layout pass as the bar when the keyboard opens.
+    // Inside the bottom form, the popup moves together with the bar when the keyboard opens.
     const host = document.getElementById('form_sheld');
     if (host) host.appendChild(menuEl); else document.body.appendChild(menuEl);
     menuEl.classList.toggle('floating', !host);
@@ -1281,10 +1269,8 @@ function openMenu() {
     render();
 }
 
-// ─── on-screen keyboard ──────────────────────────────────────────────────────
-// Normally the keyboard shrinks the whole page and the browser pans it to reveal the focused
-// field, which on mobile flashes black and moves the chat. While a popup field is focused we ask
-// the browser to overlay the keyboard instead (VirtualKeyboard API) and lift only the popup.
+// While a popup field is focused, let the keyboard overlay the page (VirtualKeyboard API)
+// and lift only the popup, instead of the browser resizing and panning the whole page.
 
 const keyboard = navigator.virtualKeyboard;
 const isEditable = el => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type !== 'range' && el.type !== 'file');
@@ -1323,7 +1309,6 @@ function onFieldBlur(e) {
     const next = e.relatedTarget;
     if (next && menuEl?.contains(next)) return;
     if (next && isEditable(next)) return setKeyboardOverlay(false);
-    // Let the keyboard finish hiding before giving layout control back, or the page would resize mid-animation.
     clearTimeout(keyboardRelease);
     keyboardRelease = setTimeout(() => setKeyboardOverlay(false), 700);
 }
@@ -1354,7 +1339,6 @@ function onDocumentPointer(e) {
     closeMenu();
 }
 
-// ─── bottom-bar button ───────────────────────────────────────────────────────
 
 function addButton() {
     if (document.getElementById('qplBtn')) return true;
@@ -1405,7 +1389,6 @@ function updateButton() {
     });
 }
 
-// ─── favorite star in SillyTavern's persona panel ────────────────────────────
 
 function syncPanelStar(id) {
     const star = document.querySelector(`#user_avatar_block .avatar-container[data-avatar-id="${CSS.escape(id)}"] .qpl-fav-star`);
@@ -1455,11 +1438,10 @@ function watchPersonaPanel() {
     injectPanelStars();
 }
 
-// ─── init ────────────────────────────────────────────────────────────────────
 
 function onContextChanged() {
     updateButton();
-    if (!state.open || isDirty() || state.busy) return;
+    if (!state.open || isDirty() || state.busy || menuEl?.querySelector('.qpl-ask')) return;
     if (state.view === 'detail' && !state.create && (state.followCurrent || !exists(state.detailId))) {
         state.detailId = null;
         loadDraft();
