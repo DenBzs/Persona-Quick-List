@@ -1,1369 +1,1438 @@
-
-
-import { animation_duration, eventSource, event_types, getThumbnailUrl, getRequestHeaders } from '../../../../script.js';
+import { eventSource, event_types, getRequestHeaders, getThumbnailUrl } from '../../../../script.js';
+import * as script from '../../../../script.js';
 import { power_user } from '../../../power-user.js';
-import { getUserAvatar, getUserAvatars, setUserAvatar, user_avatar } from '../../../personas.js';
+import * as personas from '../../../personas.js';
 import { Popper } from '../../../../lib.js';
 
-const MODULE_NAME = 'Persona-Quick-List';
-const supportsPersonaThumbnails = getThumbnailUrl('persona', 'test.png', true).includes('&t=');
-
-// ─── 테마 ──────────────────────────────────────────────────────────────────────
-const QPL_THEMES = {
-    dark:     { label:'🖤', name:'다크',    bg:'#23233a', border:'#3a3a58', text:'#dcdaf0', sub:'#1a1a2e', accent:'#7a70c0', muted:'#9890c8' },
-    white:    { label:'🤍', name:'화이트',  bg:'#ffffff', border:'#e0e0e0', text:'#222222', sub:'#f2f2f2', accent:'#7878c0', muted:'#aaaacc' },
-    classic:  { label:'🤎', name:'클래식',  bg:'#f5f0e8', border:'#d8d0c4', text:'#2a2520', sub:'#ede7db', accent:'#8a7a60', muted:'#a09080' },
-    pink:     { label:'🩷', name:'핑크',    bg:'#fff5f8', border:'#f0cfe0', text:'#3c1830', sub:'#fde8f2', accent:'#cc6890', muted:'#e0a0bc' },
-    green:    { label:'💚', name:'그린',    bg:'#f4fbf6', border:'#c8e8d0', text:'#1a3022', sub:'#e4f5ea', accent:'#4a9060', muted:'#78b890' },
-    sky:      { label:'🩵', name:'스카이',  bg:'#f8feff', border:'#c4e8f8', text:'#143450', sub:'#edf9ff', accent:'#4890c8', muted:'#78b0d8' },
-    lavender: { label:'💜', name:'라벤더',  bg:'#f8f5ff', border:'#d8cef0', text:'#2c2448', sub:'#ede8f8', accent:'#8868c0', muted:'#b098d8' },
+const MODULE = 'Persona-Quick-List';
+const OLD_MODULE = 'Quick-Persona-List';
+const VERSION = '2.0.0';
+const DEFAULT_AVATAR = 'img/user-default.png';
+const LIST_VIEWS = ['all', 'fav', 'char'];
+const ACCENTS = [
+    ['theme', '테마 따라가기'],
+    ['#e8c34a', '옐로'],
+    ['#e88aa6', '로즈'],
+    ['#8fc29c', '세이지'],
+    ['#a99cf0', '라벤더'],
+    ['#7fb6e6', '스카이'],
+];
+const UI_DEFAULTS = {
+    accent: 'theme',
+    btnShape: 'rounded',
+    lockMark: 'badge',
+    tap: 'single',
+    openTo: 'detail',
+    group: 'on',
+    scale: 100,
 };
 
-function getQplTheme() {
-    try {
-        const s = SillyTavern.getContext().extensionSettings[MODULE_NAME];
-        return QPL_THEMES[s?.theme] ? s.theme : 'lavender';
-    } catch { return 'lavender'; }
+// ─── settings ────────────────────────────────────────────────────────────────
+
+function ctx() {
+    return SillyTavern.getContext();
 }
 
-function setQplTheme(key) {
-    try {
-        SillyTavern.getContext().extensionSettings[MODULE_NAME].theme = key;
-        saveSettings();
-    } catch {}
-    applyQplTheme(key);
+function saveSettings() {
+    ctx().saveSettingsDebounced();
 }
 
-function applyQplTheme(key) {
-    const t = QPL_THEMES[key] || QPL_THEMES.lavender;
-    const menu = document.getElementById('qplMenu');
-    if (!menu) return;
-    menu.style.background = t.bg;
-    menu.style.borderColor = t.border;
-    menu.style.color = t.text;
-    // CSS 변수로 accent 설정 → .qpl-view-btn.active, .qpl-tag, .qpl-char-btn.has-data 등이 자동 적용
-    menu.style.setProperty('--qpl-accent', t.accent);
-    // header border + background
-    const header = menu.querySelector('.qpl-header');
-    if (header) {
-        header.style.borderBottomColor = t.border;
-        header.style.backgroundColor   = t.sub;
+let settingsCache = null;
+
+function settings() {
+    const all = ctx().extensionSettings;
+    if (settingsCache && all[MODULE] === settingsCache) return settingsCache;
+
+    if (!all[MODULE] && all[OLD_MODULE]) {
+        all[MODULE] = structuredClone(all[OLD_MODULE]);
+        delete all[OLD_MODULE];
     }
-    // 핀 버튼 active → accent 색 (CSS var 미지원 구형 방어)
-    menu.querySelectorAll('.qpl-pin-btn.active').forEach(btn => {
-        btn.style.color = t.accent;
-    });
-    // hint border
-    const hint = menu.querySelector('.qpl-hint');
-    if (hint) hint.style.borderTopColor = t.border;
-    menu.dataset.theme = key;
-    // done-btn
-    const doneBtn = menu.querySelector('.qpl-done-btn');
-    if (doneBtn) {
-        doneBtn.style.background    = t.accent + '22';
-        doneBtn.style.borderColor   = t.accent + '99';
-        doneBtn.style.color         = t.accent;
-    }
-    // theme bar buttons
-    menu.querySelectorAll('.qpl-theme-btn').forEach(btn => {
-        const active = btn.dataset.theme === key;
-        btn.style.opacity   = active ? '1' : '0.4';
-        btn.style.transform = active ? 'scale(1.2)' : 'scale(1)';
-    });
-    // active row 배경 갱신
-    menu.querySelectorAll('.qpl-row.qpl-active').forEach(row => {
-        row.style.background = t.accent + '18';
-        row.style.setProperty('--qpl-active-bar', t.accent);
-    });
-}
+    const s = all[MODULE] ??= {};
 
-/** @type {Popper.Instance|null} */
-let popper = null;
-let isOpen = false;
-let _isOpening = false; // openMenu 중복 호출 방지용 [fix-8]
-let currentView = 'all'; // 'all' | 'fav' | 'char'
-let _allAvatars  = [];    // openMenu에서 캐시, 뷰 전환 시 재사용
-let _tapTimer    = null;  // 더블탭 타이머 (모듈 레벨로 closeMenu 시 정리)
-
-// ─── Settings ─────────────────────────────────────────────────────────────────
-// 구 확장 폴더명 (마이그레이션 전용)
-const OLD_MODULE_NAME = 'Quick-Persona-List';
-
-function getSettings() {
-    const ctx = SillyTavern.getContext();
-
-    // 구 이름으로 저장된 데이터가 있고, 새 이름 데이터가 없을 때만 1회 마이그레이션
-    if (!ctx.extensionSettings[MODULE_NAME] && ctx.extensionSettings[OLD_MODULE_NAME]) {
-        ctx.extensionSettings[MODULE_NAME] = structuredClone(ctx.extensionSettings[OLD_MODULE_NAME]);
-        delete ctx.extensionSettings[OLD_MODULE_NAME];
-        ctx.saveSettingsDebounced();
-        console.log(`[${MODULE_NAME}] 🔄 설정 마이그레이션 완료 (${OLD_MODULE_NAME} → ${MODULE_NAME})`);
-    }
-
-    if (!ctx.extensionSettings[MODULE_NAME]) {
-        ctx.extensionSettings[MODULE_NAME] = { favorites: [], customOrder: null, charPersonas: {} };
-    }
-    const s = ctx.extensionSettings[MODULE_NAME];
     if (!Array.isArray(s.favorites)) s.favorites = [];
-    if (s.customOrder !== null && !Array.isArray(s.customOrder)) s.customOrder = null;
-    if (!s.charPersonas || typeof s.charPersonas !== 'object' || Array.isArray(s.charPersonas)) s.charPersonas = {};
+    if (Array.isArray(s.customOrder)) {
+        const fav = new Set(s.favorites);
+        const ordered = s.customOrder.filter(id => fav.has(id));
+        s.favorites = [...new Set([...ordered, ...s.favorites])];
+    }
+    delete s.customOrder;
+    delete s.theme;
+    if (!s.charOrder || typeof s.charOrder !== 'object') s.charOrder = {};
+    if (!s.auOrder || typeof s.auOrder !== 'object') s.auOrder = {};
+    s.ui = { ...UI_DEFAULTS, ...(s.ui ?? {}) };
+    if (!LIST_VIEWS.includes(s.lastView)) s.lastView = 'all';
+
+    migrateCharLinks(s);
+    settingsCache = s;
     return s;
 }
 
-function saveSettings() { SillyTavern.getContext().saveSettingsDebounced(); }
-function isFavorite(id) { return getSettings().favorites.includes(id); }
-
-function toggleFavorite(avatarId) {
-    const s = getSettings();
-    const idx = s.favorites.indexOf(avatarId);
-    if (idx >= 0) {
-        s.favorites.splice(idx, 1);
-        if (Array.isArray(s.customOrder)) s.customOrder = s.customOrder.filter(id => id !== avatarId);
-    } else {
-        s.favorites.push(avatarId);
-        if (Array.isArray(s.customOrder)) s.customOrder.push(avatarId);
-    }
-    saveSettings();
-}
-
-// ─── 정렬 ─────────────────────────────────────────────────────────────────────
-function getSortedFavorites(allAvatars) {
-    const s = getSettings();
-    const favSet = new Set(s.favorites);
-    const favAvatars = allAvatars.filter(id => favSet.has(id));
-    if (Array.isArray(s.customOrder)) {
-        const order = s.customOrder;
-        return [
-            ...order.filter(id => favSet.has(id)),
-            ...favAvatars.filter(id => !order.includes(id)),
-        ];
-    }
-    // 기본: 이름순
-    return favAvatars.sort((a, b) => {
-        const na = (power_user.personas?.[a] || a).toLowerCase();
-        const nb = (power_user.personas?.[b] || b).toLowerCase();
-        return na.localeCompare(nb, 'ko');
-    });
-}
-
-function saveCustomOrder(orderIds) {
-    const s = getSettings();
-    s.customOrder = [...orderIds];
-    saveSettings();
-}
-
-// ─── 채팅 고정 ─────────────────────────────────────────────────────────────────
-function getLockedPersona() {
-    try { return SillyTavern.getContext().chatMetadata?.['persona'] ?? null; }
-    catch { return null; }
-}
-
-async function toggleChatLock(avatarId) {
-    try {
-        const ctx = SillyTavern.getContext();
-        const meta = ctx.chatMetadata;
-        if (!meta) { toastr.warning('채팅이 열려있지 않습니다.'); return; }
-        const isLocked = meta['persona'] === avatarId;
-        if (isLocked) {
-            delete meta['persona'];
-            toastr.info('채팅방 페르소나 고정을 해제했습니다.');
-        } else {
-            meta['persona'] = avatarId;
-            await setUserAvatar(avatarId);
-            toastr.success(`"${power_user.personas?.[avatarId] || avatarId}"을(를) 이 채팅방에 고정했습니다.`);
-        }
-        if (typeof ctx.saveMetadata === 'function') await ctx.saveMetadata();
-        updateButtonState();
-        refreshPinButtons();
-    } catch (err) {
-        console.error('[Quick-Persona-List] 채팅 고정 오류:', err);
-        toastr.error('채팅 고정에 실패했습니다.');
-    }
-}
-
-// 메뉴 내 모든 핀 버튼 상태 갱신
-function refreshPinButtons() {
-    const locked = getLockedPersona();
-    const t = QPL_THEMES[getQplTheme()] || QPL_THEMES.lavender;
-    $('#qplMenu .qpl-row[data-avatar]').each(function () {
-        const avatarId = $(this).attr('data-avatar');
-        const isLocked = locked === avatarId;
-        const $btn = $(this).find('.qpl-pin-btn');
-        if (!$btn.length) return;
-        $btn.toggleClass('active', isLocked)
-            .css('color', isLocked ? t.accent : '')
-            .attr('title', isLocked ? '채팅방 고정 해제' : '현재 채팅방에 고정')
-            .find('i').attr('class', `fa-${isLocked ? 'solid' : 'regular'} fa-thumbtack`);
-    });
-    // 상세 패널 핀 버튼도 동기화
-    const $detailPinBtn = $('#qplMenu .qpl-detail-inner .qpl-detail-pin-btn');
-    if ($detailPinBtn.length) {
-        const detailId = $('#qplMenu .qpl-detail-inner').attr('data-avatar');
-        if (detailId) {
-            const isLocked = locked === detailId;
-            $detailPinBtn.toggleClass('active', isLocked)
-                .attr('title', isLocked ? '채팅방 고정 해제' : '현재 채팅방에 고정')
-                .find('i').attr('class', `fa-${isLocked ? 'solid' : 'regular'} fa-square-check`);
-        }
-    }
-}
-
-// ─── 캐릭터 × 페르소나 연결 ─────────────────────────────────────────────────────
-function getCurrentCharId() {
-    try {
-        const ctx = SillyTavern.getContext();
-        return ctx.characters?.[ctx.characterId]?.avatar ?? null;
-    } catch { return null; }
-}
-
-function getCharPersonas(charId) {
-    if (!charId) return [];
-    const s = getSettings();
-    return Array.isArray(s.charPersonas[charId]) ? [...s.charPersonas[charId]] : [];
-}
-
-function isCharPersona(charId, avatarId) {
-    return getCharPersonas(charId).includes(avatarId);
-}
-
-function toggleCharPersona(charId, avatarId) {
-    if (!charId) { toastr.warning('현재 캐릭터를 찾을 수 없습니다.'); return; }
-    const s = getSettings();
-    if (!Array.isArray(s.charPersonas[charId])) s.charPersonas[charId] = [];
-    const arr = s.charPersonas[charId];
-    const idx = arr.indexOf(avatarId);
-    if (idx >= 0) arr.splice(idx, 1);
-    else arr.push(avatarId);
-    // 빈 배열이 되면 키 삭제
-    if (arr.length === 0) delete s.charPersonas[charId];
-    saveSettings();
-}
-
-// 캐릭터 뷰 버튼 활성 여부 갱신
-function refreshCharViewBtn() {
-    const charId = getCurrentCharId();
-    const has = charId ? getCharPersonas(charId).length > 0 : false;
-    $('#qplMenu .qpl-char-btn').toggleClass('has-data', has);
-}
-
-
-function getImageUrl(avatarId) {
-    if (supportsPersonaThumbnails) return getThumbnailUrl('persona', avatarId, true);
-    return getUserAvatar(avatarId);
-}
-
-// ─── 하단 버튼 ─────────────────────────────────────────────────────────────────
-function addQuickPersonaButton() {
-    if ($('#qplBtn').length) return;
-    const $c = $('#leftSendForm').length ? $('#leftSendForm')
-        : $('#send_form').length ? $('#send_form')
-        : $('form#send_form, .sendForm, #form_sheld').first();
-    if (!$c.length) { setTimeout(addQuickPersonaButton, 1000); return; }
-    $c.append(`
-        <div id="qplBtn" tabindex="0" title="페르소나 목록 열기">
-            <img id="qplBtnImg" src="/img/ai4.png" alt="persona" />
-        </div>
-    `);
-    $('#qplBtn').on('click', () => toggleMenu());
-}
-
-// [fix-7] setTimeout 중복 누적 방지: debounce 패턴으로 교체
-let _updateButtonTimer = null;
-function updateButtonState() {
-    clearTimeout(_updateButtonTimer);
-    _updateButtonTimer = setTimeout(() => {
-        const name  = power_user.personas?.[user_avatar] || user_avatar;
-        const title = power_user.persona_descriptions?.[user_avatar]?.title || '';
-        const url   = getImageUrl(user_avatar);
-        $('#qplBtnImg').attr('src', url).attr('title', title ? `${name} — ${title}` : name);
-        const locked = getLockedPersona();
-        $('#qplBtn').toggleClass('qpl-locked', !!locked && locked === user_avatar);
-    }, 100);
-}
-
-async function toggleMenu() {
-    if (isOpen) closeMenu(); else await openMenu();
-}
-
-async function openMenu() {
-    if (_isOpening) return;
-    _isOpening = true;
-    isOpen = true;
-    currentView = 'detail';
-
-    $('#qplMenu').stop(true, true).remove();
-    if (popper) { popper.destroy(); popper = null; }
-
-    try {
-        _allAvatars = await getUserAvatars(false);
-        const s       = getSettings();
-        const hasFavs = s.favorites.length > 0;
-        const charId  = getCurrentCharId();
-        const charPs  = getCharPersonas(charId);
-
-        const curTheme = getQplTheme();
-        const initT    = QPL_THEMES[curTheme] || QPL_THEMES.lavender;
-
-        const $menu = $(`
-            <div id="qplMenu" style="--qpl-accent:${initT.accent}">
-                <div class="qpl-header">
-                    <span class="qpl-header-title">🎭 페르소나Q</span>
-                    <div class="qpl-header-actions">
-                        <button class="qpl-view-btn qpl-detail-btn active" title="현재 페르소나 정보">
-                            <i class="fa-solid fa-id-card"></i>
-                        </button>
-                        <button class="qpl-view-btn qpl-all-btn" title="전체 목록">
-                            <i class="fa-solid fa-masks-theater"></i>
-                        </button>
-                        <button class="qpl-view-btn qpl-fav-btn" title="즐겨찾기 목록">
-                            <i class="fa-solid fa-star"></i>
-                        </button>
-                        <button class="qpl-view-btn qpl-char-btn${charPs.length ? ' has-data' : ''}" title="캐릭터 전용 페르소나">
-                            <i class="fa-solid fa-user"></i>
-                        </button>
-                        <button class="qpl-theme-toggle-btn" title="테마 선택">🤍</button>
-                        ${hasFavs ? `<button class="qpl-edit-btn" title="순서 편집"><i class="fa-solid fa-sort"></i></button>` : ''}
-                    </div>
-                </div>
-                <div class="qpl-theme-bar" style="display:none;"></div>
-                <div class="qpl-list" style="display:none;"></div>
-                <div class="qpl-detail"></div>
-            </div>
-        `);
-
-        // 초기 상세 뷰 렌더 (현재 적용된 페르소나)
-        renderDetailView($menu.find('.qpl-detail'), user_avatar);
-        // 테마 바 구성
-        const $bar = $menu.find('.qpl-theme-bar');
-        Object.entries(QPL_THEMES).forEach(([key, t]) => {
-            const $btn = $(`<button class="qpl-theme-btn" data-theme="${key}" title="${t.name}"
-                style="border:none;background:none;cursor:pointer;font-size:20px;padding:4px 6px;border-radius:6px;transition:transform 0.1s,opacity 0.1s;opacity:${key===curTheme?'1':'0.4'};transform:${key===curTheme?'scale(1.2)':'scale(1)'};">${t.label}</button>`);
-            $btn.on('click', e => { e.stopPropagation(); setQplTheme(key); if (popper) popper.update(); });
-            $bar.append($btn);
-        });
-
-        // 테마 토글
-        $menu.find('.qpl-theme-toggle-btn').on('click', e => {
-            e.stopPropagation();
-            $menu.find('.qpl-theme-bar').toggle();
-            requestAnimationFrame(() => { if (popper) popper.update(); });
-        });
-
-        // 🪪 상세 정보 버튼
-        $menu.find('.qpl-detail-btn').on('click', e => {
-            e.stopPropagation();
-            if (currentView === 'detail') return;
-            switchToDetailView(user_avatar);
-        });
-
-        // 🎭 전체 목록 버튼
-        $menu.find('.qpl-all-btn').on('click', e => {
-            e.stopPropagation();
-            if (currentView === 'all') return;
-            currentView = 'all';
-            $menu.find('.qpl-view-btn').removeClass('active');
-            $menu.find('.qpl-all-btn').addClass('active');
-            $menu.find('.qpl-edit-btn').hide();
-            switchToListView($menu);
-            renderList($menu.find('.qpl-list'), sortAvatars(_allAvatars), false);
-            requestAnimationFrame(() => { if (popper) popper.update(); });
-        });
-
-        // ⭐ 즐겨찾기 뷰 버튼
-        $menu.find('.qpl-fav-btn').on('click', e => {
-            e.stopPropagation();
-            if (currentView === 'fav') return;
-            currentView = 'fav';
-            $menu.find('.qpl-view-btn').removeClass('active');
-            $menu.find('.qpl-fav-btn').addClass('active');
-            switchToListView($menu);
-            applyQplTheme(getQplTheme());
-            const curFavs = getSettings().favorites.length > 0;
-            $menu.find('.qpl-edit-btn').toggle(curFavs);
-            if (curFavs) {
-                renderList($menu.find('.qpl-list'), getSortedFavorites(_allAvatars), false);
-            } else {
-                $menu.find('.qpl-list').html(`
-                    <div class="qpl-hint" style="display:block;text-align:center;padding:16px 14px;">
-                        <i class="fa-regular fa-star" style="display:block;font-size:1.6em;margin-bottom:8px;opacity:0.3;"></i>
-                        즐겨찾기한 페르소나가 없어요.<br>
-                        <span style="font-size:0.85em;opacity:0.7;">페르소나 패널에서 ⭐를 눌러 추가하세요.</span>
-                    </div>
-                `);
+/** v1 kept character links in its own storage; v2 uses SillyTavern's persona connections. */
+function migrateCharLinks(s) {
+    const old = s.charPersonas;
+    if (!old || typeof old !== 'object') return;
+    let moved = 0;
+    for (const [charAvatar, ids] of Object.entries(old)) {
+        if (!Array.isArray(ids)) continue;
+        for (const id of ids) {
+            if (!power_user.personas?.[id]) continue;
+            const d = descriptor(id);
+            d.connections ??= [];
+            if (!d.connections.some(c => c.type === 'character' && c.id === charAvatar)) {
+                d.connections.push({ type: 'character', id: charAvatar });
+                moved++;
             }
-        });
-
-        // 👤 캐릭터 뷰 버튼
-        $menu.find('.qpl-char-btn').on('click', e => {
-            e.stopPropagation();
-            if (currentView === 'char') return;
-            currentView = 'char';
-            $menu.find('.qpl-view-btn').removeClass('active');
-            $menu.find('.qpl-char-btn').addClass('active');
-            switchToListView($menu);
-            const cid = getCurrentCharId();
-            $menu.find('.qpl-edit-btn').toggle(getCharPersonas(cid).length > 0);
-            renderCharView($menu.find('.qpl-list'), cid);
-            requestAnimationFrame(() => { if (popper) popper.update(); });
-        });
-
-        // 순서 편집
-        $menu.find('.qpl-edit-btn').on('click', e => {
-            e.stopPropagation();
-            enterEditMode(_allAvatars);
-        });
-        // 전체 탭이 기본이므로 편집 버튼 숨김
-        $menu.find('.qpl-edit-btn').hide();
-
-        $menu.css({ visibility: 'hidden', display: 'block' });
-        $(document.body).append($menu);
-
-        popper = Popper.createPopper(
-            document.getElementById('qplBtn'),
-            document.getElementById('qplMenu'),
-            {
-                placement: 'top',
-                modifiers: [
-                    { name: 'offset', options: { offset: [0, 6] } },
-                    { name: 'preventOverflow', options: { padding: 8 } },
-                    { name: 'flip', options: { fallbackPlacements: ['top-start', 'top-end'] } },
-                ],
-            },
-        );
-        await popper.update();
-
-        $menu.css({ visibility: '', display: 'none' }).fadeIn(animation_duration);
-        requestAnimationFrame(() => applyQplTheme(getQplTheme()));
-
-        // [fix] 키보드 내릴 때 창 이동 방지 — visualViewport 크기 변화 시 Popper 재고정
-        if (window.visualViewport) {
-            window.visualViewport.addEventListener('resize', _onViewportResize);
         }
-    } finally {
-        _isOpening = false;
+        if (ids.length > 1) s.charOrder[charAvatar] = [...ids];
+    }
+    delete s.charPersonas;
+    saveSettings();
+    if (moved) console.log(`[${MODULE}] moved ${moved} character link(s) to SillyTavern persona connections`);
+}
+
+const ui = () => settings().ui;
+
+// ─── persona data ────────────────────────────────────────────────────────────
+
+const currentAvatar = () => personas.user_avatar;
+const nameOf = id => power_user.personas?.[id] ?? id;
+const tagOf = id => power_user.persona_descriptions?.[id]?.title ?? '';
+const descOf = id => power_user.persona_descriptions?.[id]?.description ?? '';
+const personaIds = () => Object.keys(power_user.personas ?? {});
+const exists = id => !!id && Object.hasOwn(power_user.personas ?? {}, id);
+
+function descriptor(id) {
+    power_user.persona_descriptions ??= {};
+    return power_user.persona_descriptions[id] ??= {
+        description: '', position: 0, depth: 2, role: 0, lorebook: '', connections: [], title: '',
+    };
+}
+
+function nameCategory(name) {
+    const c = name[0] ?? '';
+    if (/[가-힯ᄀ-ᇿ㄰-㆏]/.test(c)) return 1;
+    if (/[a-z]/i.test(c)) return 2;
+    return 0;
+}
+
+function sortedIds() {
+    return personaIds().sort((a, b) => {
+        const na = nameOf(a), nb = nameOf(b);
+        return nameCategory(na) - nameCategory(nb) || na.localeCompare(nb, 'ko');
+    });
+}
+
+const groupKey = id => nameOf(id).trim();
+
+/** Personas sharing this persona's name ("AU"s), in the user's order. */
+function siblings(id) {
+    if (ui().group !== 'on' || !exists(id)) return [id];
+    const key = groupKey(id);
+    const members = personaIds().filter(x => groupKey(x) === key);
+    const order = settings().auOrder[key] ?? [];
+    const pos = x => {
+        const i = order.indexOf(x);
+        return i < 0 ? 1e6 + members.indexOf(x) : i;
+    };
+    return members.sort((a, b) => pos(a) - pos(b));
+}
+
+const auLabel = (id, i) => tagOf(id) || `AU ${i + 1}`;
+
+const personaThumbs = (() => {
+    try { return getThumbnailUrl('persona', 'test.png', true).includes('&t='); } catch { return false; }
+})();
+
+function imgUrl(id) {
+    const bust = avatarBust.get(id);
+    const url = personaThumbs ? getThumbnailUrl('persona', id) : personas.getUserAvatar(id);
+    return bust ? `${url}${url.includes('?') ? '&' : '?'}v=${bust}` : url;
+}
+const avatarBust = new Map();
+
+// ─── favorites / connections / chat lock ─────────────────────────────────────
+
+const isFav = id => settings().favorites.includes(id);
+
+function toggleFav(id) {
+    const fav = settings().favorites;
+    const i = fav.indexOf(id);
+    if (i >= 0) fav.splice(i, 1); else fav.push(id);
+    saveSettings();
+    syncPanelStar(id);
+}
+
+function currentConnection() {
+    try {
+        if (typeof personas.getCurrentConnectionObj === 'function') return personas.getCurrentConnectionObj();
+    } catch { /* fall through */ }
+    const c = ctx();
+    if (c.groupId) return { type: 'group', id: c.groupId };
+    const avatar = c.characters?.[Number(c.characterId)]?.avatar;
+    return avatar ? { type: 'character', id: avatar } : null;
+}
+
+function currentChatTarget() {
+    const c = ctx();
+    const conn = currentConnection();
+    if (!conn) return null;
+    if (conn.type === 'group') return { ...conn, name: c.groups?.find(g => g.id === conn.id)?.name ?? '그룹' };
+    return { ...conn, name: c.characters?.find(ch => ch.avatar === conn.id)?.name ?? c.name2 ?? '캐릭터' };
+}
+
+const sameConn = (a, b) => a && b && a.type === b.type && a.id === b.id;
+
+function isLinked(id, conn = currentConnection()) {
+    return !!conn && !!power_user.persona_descriptions?.[id]?.connections?.some(c => sameConn(c, conn));
+}
+
+function linkedIds(conn = currentConnection()) {
+    if (!conn) return [];
+    const key = `${conn.type}:${conn.id}`;
+    const ids = personaIds().filter(id => isLinked(id, conn));
+    const order = settings().charOrder[key] ?? settings().charOrder[conn.id] ?? [];
+    const pos = x => {
+        const i = order.indexOf(x);
+        return i < 0 ? 1e6 + ids.indexOf(x) : i;
+    };
+    return ids.sort((a, b) => pos(a) - pos(b));
+}
+
+function toggleLink(id) {
+    const conn = currentConnection();
+    if (!conn) {
+        toastr.warning('캐릭터 채팅을 연 다음 연결할 수 있어요.');
+        return;
+    }
+    const d = descriptor(id);
+    d.connections ??= [];
+    if (isLinked(id, conn)) {
+        d.connections = d.connections.filter(c => !sameConn(c, conn));
+    } else {
+        d.connections.push({ type: conn.type, id: conn.id });
+        if (!power_user.persona_allow_multi_connections) {
+            for (const other of personaIds()) {
+                if (other === id) continue;
+                const od = power_user.persona_descriptions?.[other];
+                if (od?.connections?.some(c => sameConn(c, conn))) od.connections = od.connections.filter(c => !sameConn(c, conn));
+            }
+        }
+    }
+    saveSettings();
+    try { personas.updatePersonaConnectionsAvatarList?.(); } catch { /* panel not ready */ }
+}
+
+function connectionsOf(id) {
+    const c = ctx();
+    const cur = currentConnection();
+    return (power_user.persona_descriptions?.[id]?.connections ?? []).map(conn => {
+        if (conn.type === 'group') {
+            const g = c.groups?.find(x => x.id === conn.id);
+            return { name: g?.name ?? '(삭제된 그룹)', img: null, current: sameConn(conn, cur) };
+        }
+        const ch = c.characters?.find(x => x.avatar === conn.id);
+        return { name: ch?.name ?? '(삭제된 캐릭터)', img: ch ? getThumbnailUrl('avatar', ch.avatar) : null, current: sameConn(conn, cur) };
+    }).sort((a, b) => Number(b.current) - Number(a.current));
+}
+
+const lockedPersona = () => ctx().chatMetadata?.persona ?? null;
+
+async function togglePin(id) {
+    const c = ctx();
+    if (!c.chatId) {
+        toastr.warning('채팅을 연 다음 고정할 수 있어요.');
+        return;
+    }
+    const canNative = typeof personas.setPersonaLockState === 'function';
+    if (lockedPersona() === id) {
+        if (canNative && currentAvatar() === id) await personas.setPersonaLockState(false, 'chat');
+        else {
+            delete c.chatMetadata.persona;
+            await c.saveMetadata();
+        }
+    } else {
+        if (currentAvatar() !== id) await applyPersona(id, { quiet: true });
+        if (canNative) await personas.setPersonaLockState(true, 'chat');
+        else {
+            c.chatMetadata.persona = id;
+            await c.saveMetadata();
+        }
+    }
+    updateButton();
+}
+
+async function applyPersona(id, { quiet = false } = {}) {
+    const prev = currentAvatar();
+    if (prev === id) return;
+    await personas.setUserAvatar(id, { toastPersonaNameChange: false });
+    updateButton();
+    if (quiet) return;
+    toastr.info('눌러서 되돌리기', `${nameOf(id)}(으)로 바꿨어요`, {
+        timeOut: 3500,
+        onclick: () => { applyPersona(prev, { quiet: true }).then(render); },
+    });
+}
+
+// ─── server operations ───────────────────────────────────────────────────────
+
+function uploadHeaders() {
+    const h = getRequestHeaders();
+    delete h['Content-Type'];
+    return h;
+}
+
+function refreshPersonaPanel(id) {
+    try { personas.getUserAvatars?.(true, id); } catch { /* panel not rendered */ }
+}
+
+async function bustAvatarCache(id) {
+    avatarBust.set(id, Date.now());
+    await Promise.allSettled([
+        fetch(personas.getUserAvatar(id), { cache: 'reload' }),
+        personaThumbs ? fetch(getThumbnailUrl('persona', id), { cache: 'reload' }) : null,
+    ]);
+    if (id === currentAvatar()) {
+        const src = imgUrl(id);
+        document.querySelectorAll('#chat .mes[is_user="true"][force_avatar="false"] .avatar img').forEach(img => { img.src = src; });
     }
 }
 
-function _onViewportResize() {
-    if (popper) {
-        requestAnimationFrame(() => popper.update());
+async function cropImage(file) {
+    const dataUrl = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result));
+        r.onerror = reject;
+        r.readAsDataURL(file);
+    });
+    const { Popup, POPUP_TYPE } = ctx();
+    if (power_user.never_resize_avatars || !Popup || POPUP_TYPE?.CROP === undefined) return { ok: true, crop: null };
+    const dlg = new Popup('프사에서 보일 부분을 골라 주세요', POPUP_TYPE.CROP, '', { cropImage: dataUrl });
+    const result = await dlg.show();
+    if (!result) return { ok: false };
+    return { ok: true, crop: dlg.cropData ?? null };
+}
+
+async function uploadAvatar(id, blob, crop = null) {
+    const form = new FormData();
+    form.append('avatar', blob, 'avatar.png');
+    form.append('overwrite_name', id);
+    const url = crop ? `/api/avatars/upload?crop=${encodeURIComponent(JSON.stringify(crop))}` : '/api/avatars/upload';
+    const res = await fetch(url, { method: 'POST', headers: uploadHeaders(), cache: 'no-cache', body: form });
+    if (!res.ok) throw new Error(await res.text().catch(() => res.statusText) || res.statusText);
+    await bustAvatarCache(id);
+}
+
+async function fetchBlob(url) {
+    const res = await fetch(url, { cache: 'no-cache' });
+    if (!res.ok) throw new Error(res.statusText);
+    return res.blob();
+}
+
+const newAvatarId = name => `${Date.now()}-${name.replace(/[^a-zA-Z0-9]/g, '')}.png`;
+
+async function createPersona({ name, title, description, file, crop }) {
+    const id = newAvatarId(name);
+    if (typeof personas.initPersona === 'function') {
+        await personas.initPersona(id, name, description, title);
+    } else {
+        power_user.personas[id] = name;
+        Object.assign(descriptor(id), { description, title });
+        saveSettings();
     }
+    try {
+        await uploadAvatar(id, file ?? await fetchBlob(script.default_user_avatar ?? DEFAULT_AVATAR), file ? crop : null);
+    } catch (err) {
+        console.error(`[${MODULE}] avatar upload failed`, err);
+        toastr.warning('프사를 올리지 못했어요. 나중에 다시 바꿔 주세요.');
+    }
+    refreshPersonaPanel(id);
+    return id;
+}
+
+async function createAU(sourceId) {
+    const name = nameOf(sourceId);
+    const id = newAvatarId(name);
+    const src = descriptor(sourceId);
+    power_user.personas[id] = name;
+    power_user.persona_descriptions[id] = {
+        description: '', position: src.position ?? 0, depth: src.depth ?? 2, role: src.role ?? 0,
+        lorebook: '', connections: [], title: '새 AU',
+    };
+    saveSettings();
+    try {
+        await uploadAvatar(id, await fetchBlob(personas.getUserAvatar(sourceId)));
+    } catch (err) {
+        console.error(`[${MODULE}] AU avatar copy failed`, err);
+        try {
+            await uploadAvatar(id, await fetchBlob(script.default_user_avatar ?? DEFAULT_AVATAR));
+        } catch { /* persona still exists without a picture */ }
+    }
+    const key = name.trim();
+    const order = siblings(sourceId).filter(x => x !== id);
+    order.splice(order.indexOf(sourceId) + 1, 0, id);
+    settings().auOrder[key] = order;
+    saveSettings();
+    try { await eventSource.emit(event_types.PERSONA_CREATED, { avatarId: id, name, description: '', title: '새 AU' }); } catch { /* older ST */ }
+    refreshPersonaPanel(id);
+    return id;
+}
+
+async function deletePersona(id) {
+    const res = await fetch('/api/avatars/delete', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ avatar: id }),
+    });
+    if (!res.ok) throw new Error(res.statusText);
+
+    const name = nameOf(id);
+    const rest = siblings(id).filter(x => x !== id);
+    delete power_user.personas[id];
+    delete power_user.persona_descriptions?.[id];
+    if (power_user.default_persona === id) power_user.default_persona = null;
+
+    const s = settings();
+    s.favorites = s.favorites.filter(x => x !== id);
+    for (const list of [...Object.values(s.charOrder), ...Object.values(s.auOrder)]) {
+        const i = list.indexOf(id);
+        if (i >= 0) list.splice(i, 1);
+    }
+
+    const c = ctx();
+    if (c.chatMetadata?.persona === id) {
+        delete c.chatMetadata.persona;
+        await c.saveMetadata();
+    }
+    saveSettings();
+    try { await eventSource.emit(event_types.PERSONA_DELETED, { avatarId: id, name }); } catch { /* older ST */ }
+
+    if (currentAvatar() === id) {
+        const next = rest[0] ?? (exists(power_user.default_persona) ? power_user.default_persona : personaIds()[0]);
+        if (next) await personas.setUserAvatar(next, { toastPersonaNameChange: false });
+    }
+    refreshPersonaPanel();
+    updateButton();
+    return rest;
+}
+
+async function savePersona(id, { name, title, description }, renameIds) {
+    const renamed = name !== nameOf(id);
+    if (renamed) {
+        for (const x of renameIds) {
+            const oldName = nameOf(x);
+            power_user.personas[x] = name;
+            if (x === currentAvatar() && typeof script.setUserName === 'function') script.setUserName(name, { toastPersonaNameChange: false });
+            try { await eventSource.emit(event_types.PERSONA_RENAMED, { avatarId: x, oldName, newName: name }); } catch { /* older ST */ }
+        }
+        const s = settings();
+        const oldKey = groupKey(id);
+        if (s.auOrder[oldKey] && renameIds.length > 1) {
+            s.auOrder[name.trim()] = s.auOrder[oldKey];
+            delete s.auOrder[oldKey];
+        }
+    }
+
+    const d = descriptor(id);
+    d.title = title;
+    d.description = description;
+
+    if (id === currentAvatar()) {
+        power_user.persona_description = description;
+        try { personas.setPersonaDescription?.(); } catch { /* panel not ready */ }
+    }
+    const tile = document.querySelector(`#user_avatar_block .avatar-container[data-avatar-id="${CSS.escape(id)}"]`);
+    if (tile) {
+        tile.querySelector('.ch_description')?.replaceChildren(document.createTextNode(description));
+        const info = tile.querySelector('.ch_additional_info');
+        if (info) info.textContent = title;
+        if (renamed) tile.querySelector('.ch_name')?.replaceChildren(document.createTextNode(name));
+    }
+    saveSettings();
+    try { await eventSource.emit(event_types.PERSONA_UPDATED, id); } catch { /* older ST */ }
+    updateButton();
+}
+
+// ─── popup state ─────────────────────────────────────────────────────────────
+
+const state = {
+    open: false,
+    view: 'detail',
+    detailId: null,
+    followCurrent: true,
+    create: false,
+    base: null,
+    draft: null,
+    editOrder: false,
+    auMenu: false,
+    auEdit: false,
+    connOpen: false,
+    busy: false,
+    expanded: new Set(),
+    lastTap: { id: null, t: 0 },
+};
+
+let menuEl = null;
+let popper = null;
+let scrollMemo = 0;
+
+const detailTarget = () => state.detailId && exists(state.detailId) ? state.detailId : currentAvatar();
+
+const snapshot = id => ({
+    name: id ? nameOf(id) : '',
+    title: id ? tagOf(id) : '',
+    description: id ? descOf(id) : '',
+});
+
+function loadDraft() {
+    const id = state.create ? null : detailTarget();
+    state.detailId = id;
+    state.base = snapshot(id);
+    state.draft = { ...state.base, file: null, crop: null, preview: null };
+    state.auMenu = false;
+    state.auEdit = false;
+    state.connOpen = false;
+}
+
+function isDirty() {
+    if (state.view !== 'detail' || !state.draft) return false;
+    if (state.create) return !!(state.draft.name.trim() || state.draft.title.trim() || state.draft.description.trim() || state.draft.file);
+    return ['name', 'title', 'description'].some(k => state.draft[k] !== state.base[k]);
+}
+
+function guard(next) {
+    if (!isDirty()) return next();
+    ask(
+        state.create ? '만들던 페르소나가 있어요' : '저장하지 않은 변경사항이 있어요',
+        state.create ? '그냥 나가면 입력한 내용이 사라져요.' : '저장하지 않고 나가면 고친 내용이 사라져요.',
+        [
+            { label: '계속 편집' },
+            { label: '버리기', fn: () => { state.create = false; loadDraft(); next(); } },
+            { label: state.create ? '만들고 나가기' : '저장하고 나가기', primary: true, fn: async () => { if (await saveDraft()) next(); } },
+        ],
+    );
+}
+
+// ─── rendering ───────────────────────────────────────────────────────────────
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const icon = (name, extra = '') => `<i class="fa-solid fa-${name}${extra}" aria-hidden="true"></i>`;
+
+function render() {
+    if (!menuEl) return;
+    menuEl.style.setProperty('--qpl-zoom', String(ui().scale / 100));
+    const body = state.view === 'detail' ? detailHTML() : state.view === 'settings' ? settingsHTML() : listHTML();
+    menuEl.innerHTML = `${headerHTML()}<div class="qpl-body">${body}</div>`;
+    const list = menuEl.querySelector('.qpl-list');
+    if (list) list.scrollTop = scrollMemo;
+    syncFooter();
+}
+
+/** Re-render while keeping what the user is typing in the detail form. */
+function renderKeepScroll() {
+    const list = menuEl?.querySelector('.qpl-list');
+    if (list) scrollMemo = list.scrollTop;
+    render();
+}
+
+function headerHTML() {
+    if (state.editOrder) {
+        return `<div class="qpl-head"><div class="qpl-head-title">${icon('grip-lines')}순서 편집</div>
+            <button class="qpl-btn qpl-primary" data-act="order-done">${icon('check')}완료</button></div>`;
+    }
+    const target = currentChatTarget();
+    const tabs = [
+        { v: 'detail', ic: 'id-card', label: '현재 페르소나' },
+        { v: 'all', ic: 'masks-theater', label: '전체' },
+        { v: 'fav', ic: 'star', label: '즐겨찾기', has: settings().favorites.some(exists) },
+        { v: 'char', ic: 'user', label: target ? `${target.name} 연결` : '캐릭터 연결', has: linkedIds().length > 0 },
+    ];
+    const on = v => state.view === v && !(v === 'detail' && state.create);
+    const tab = t => `<button class="qpl-tab${on(t.v) ? ' on' : ''}${t.has ? ' has' : ''}" data-view="${t.v}" title="${esc(t.label)}" aria-label="${esc(t.label)}" aria-pressed="${on(t.v)}">${icon(t.ic)}</button>`;
+    return `<div class="qpl-head">
+        <div class="qpl-brand">${icon('masks-theater')}페르소나QL</div>
+        ${tabs.map(tab).join('')}
+        <span class="qpl-sep"></span>
+        ${tab({ v: 'settings', ic: 'gear', label: '설정' })}
+    </div>`;
+}
+
+function rowHTML(id, { edit = false, auIndex = -1 } = {}) {
+    const au = auIndex >= 0;
+    const cur = id === currentAvatar();
+    const sibs = !au && state.view !== 'all' ? siblings(id) : null;
+    const title = au ? auLabel(id, auIndex) : nameOf(id);
+    const sub = au ? '' : (tagOf(id) || (sibs && sibs.length > 1 ? `AU ${sibs.indexOf(id) + 1}` : ''));
+    const locked = lockedPersona() === id;
+    const linked = isLinked(id);
+    const fav = isFav(id);
+    return `<div class="qpl-row${cur ? ' cur' : ''}${au ? ' au' : ''}" data-id="${esc(id)}">
+        ${edit ? `<span class="qpl-drag" aria-label="끌어서 순서 변경">${icon('grip-vertical')}</span>` : ''}
+        <span class="qpl-av"><img src="${esc(imgUrl(id))}" alt="" loading="lazy" decoding="async"></span>
+        <span class="qpl-txt"><span class="qpl-name">${esc(title)}</span>${sub ? `<span class="qpl-tag">${esc(sub)}</span>` : ''}</span>
+        ${edit ? '' : `<span class="qpl-ra-wrap">
+            <button class="qpl-ra${fav ? ' on' : ''}" data-ra="fav" title="즐겨찾기" aria-label="즐겨찾기" aria-pressed="${fav}">${icon('star')}</button>
+            <button class="qpl-ra${linked ? ' on' : ''}" data-ra="link" title="지금 캐릭터에 연결" aria-label="지금 캐릭터에 연결" aria-pressed="${linked}">${icon('user')}</button>
+            <button class="qpl-ra${locked ? ' on' : ''}" data-ra="pin" title="이 채팅에 고정" aria-label="이 채팅에 고정" aria-pressed="${locked}">${icon('thumbtack')}</button>
+        </span>`}
+    </div>`;
+}
+
+function groupHTML(key, members) {
+    const cur = members.find(m => m === currentAvatar());
+    const rep = cur ?? members[0];
+    const open = state.expanded.has(key);
+    const sub = cur ? `지금: ${auLabel(cur, members.indexOf(cur))}` : `AU ${members.length}개`;
+    let html = `<div class="qpl-row qpl-grp${cur && !open ? ' cur' : ''}" data-id="${esc(rep)}" data-group="${esc(key)}" aria-expanded="${open}">
+        <span class="qpl-av"><img src="${esc(imgUrl(rep))}" alt="" loading="lazy" decoding="async"><span class="qpl-count">${members.length}</span></span>
+        <span class="qpl-txt"><span class="qpl-name">${esc(key)}</span><span class="qpl-tag">${esc(sub)}</span></span>
+        <span class="qpl-chev">${icon(open ? 'chevron-up' : 'chevron-down')}</span>
+    </div>`;
+    if (open) html += members.map((m, i) => rowHTML(m, { auIndex: i })).join('');
+    return html;
+}
+
+function emptyHTML(ic, title, text) {
+    return `<div class="qpl-empty">${icon(ic)}<b>${esc(title)}</b><span>${esc(text)}</span></div>`;
+}
+
+function listHTML() {
+    const view = state.view;
+    let ids;
+    let body;
+    let action = '';
+    if (view === 'all') {
+        ids = sortedIds();
+        action = `<button class="qpl-foot-btn" data-act="new">${icon('plus')}새 페르소나</button>`;
+        if (ui().group === 'on') {
+            const groups = new Map();
+            for (const id of ids) {
+                const k = groupKey(id);
+                if (!groups.has(k)) groups.set(k, []);
+                groups.get(k).push(id);
+            }
+            body = [...groups.entries()].map(([k, ms]) => ms.length > 1 ? groupHTML(k, siblings(ms[0])) : rowHTML(ms[0])).join('');
+        } else {
+            body = ids.map(id => rowHTML(id)).join('');
+        }
+    } else {
+        const target = currentChatTarget();
+        ids = view === 'fav' ? settings().favorites.filter(exists) : linkedIds();
+        if (!ids.length) {
+            body = view === 'fav'
+                ? emptyHTML('star', '즐겨찾기한 페르소나가 없어요', '목록에서 별을 누르면 여기 모여요.')
+                : target
+                    ? emptyHTML('user', `${target.name}에 연결된 페르소나가 없어요`, '연결해 두면 이 캐릭터와 채팅할 때 자동으로 바뀌어요.')
+                    : emptyHTML('user', '열린 캐릭터 채팅이 없어요', '캐릭터 채팅을 열면 연결된 페르소나가 여기 보여요.');
+        } else {
+            body = ids.map(id => rowHTML(id, { edit: state.editOrder })).join('');
+        }
+        if (ids.length > 1 && !state.editOrder) action = `<button class="qpl-foot-btn" data-act="order">${icon('arrow-down-short-wide')}순서 편집</button>`;
+    }
+    const tapLabel = ui().tap === 'double' ? '두 번 탭' : '탭';
+    const foot = state.editOrder
+        ? '<div class="qpl-foot"><span class="qpl-hint">손잡이를 끌어서 순서를 바꿔요</span></div>'
+        : `<div class="qpl-foot"><span class="qpl-hint"><span><b>${tapLabel}</b> 적용</span><span><b>길게</b> 자세히</span></span>${action}</div>`;
+    return `<div class="qpl-list">${body}</div>${ids.length || action ? foot : ''}`;
+}
+
+function detailHTML() {
+    const d = state.draft;
+    const id = state.create ? null : detailTarget();
+    if (!state.create && !exists(id)) {
+        return emptyHTML('id-card', '적용된 페르소나가 없어요', '전체 탭에서 페르소나를 골라 주세요.');
+    }
+    const isCur = !state.create && id === currentAvatar();
+    const avatarSrc = d.preview ?? (id ? imgUrl(id) : null);
+    const avatar = avatarSrc
+        ? `<img src="${esc(avatarSrc)}" alt=""><span class="qpl-cam">${icon('camera')}</span>`
+        : `<span class="qpl-ph">${icon('camera')}</span>`;
+    const grouped = ui().group === 'on';
+
+    let acts;
+    let auRow;
+    let pop = '';
+    if (state.create) {
+        acts = '<div class="qpl-sub">새 페르소나 · 사진을 눌러 추가</div>';
+        auRow = `<div class="qpl-aurow"><input class="qpl-ausel qpl-auin" id="qpl-title" value="${esc(d.title)}" placeholder="태그 (AU 이름, 선택)" aria-label="태그" autocomplete="off" spellcheck="false"></div>`;
+    } else {
+        const sibs = siblings(id);
+        const multi = sibs.length > 1;
+        const conns = connectionsOf(id);
+        const fav = isFav(id);
+        const linked = isLinked(id);
+        const locked = lockedPersona() === id;
+        const target = currentChatTarget();
+        acts = `<div class="qpl-acts">
+            <button class="qpl-ia${isCur ? ' on' : ''}" data-act="apply" title="${isCur ? '적용 중' : '이 페르소나로 바꾸기'}" aria-label="${isCur ? '적용 중' : '이 페르소나로 바꾸기'}" aria-pressed="${isCur}">${icon('circle-check')}</button>
+            <button class="qpl-ia${conns.length ? ' has' : ''}" data-act="conn" title="연결된 캐릭터" aria-label="연결된 캐릭터 ${conns.length}" aria-expanded="${state.connOpen}">${icon('link')}${conns.length ? `<span class="qpl-cnt">${conns.length}</span>` : ''}</button>
+            <span class="qpl-asep"></span>
+            <button class="qpl-ia${fav ? ' on' : ''}" data-act="fav" title="즐겨찾기" aria-label="즐겨찾기" aria-pressed="${fav}">${icon('star')}</button>
+            <button class="qpl-ia${linked ? ' on' : ''}" data-act="link" title="${esc(target ? `${target.name}에 연결` : '지금 캐릭터에 연결')}" aria-label="지금 캐릭터에 연결" aria-pressed="${linked}">${icon('user')}</button>
+            <button class="qpl-ia${locked ? ' on' : ''}" data-act="pin" title="이 채팅에 고정" aria-label="이 채팅에 고정" aria-pressed="${locked}">${icon('thumbtack')}</button>
+            <span class="qpl-asep"></span>
+            <button class="qpl-ia qpl-del" data-act="delete" title="${multi ? '이 AU 삭제' : '페르소나 삭제'}" aria-label="${multi ? '이 AU 삭제' : '페르소나 삭제'}">${icon('trash-can')}</button>
+        </div>`;
+        if (state.connOpen) {
+            pop = `<div class="qpl-cpop"><div class="qpl-cpop-h">연결된 캐릭터 ${conns.length}</div>${conns.length
+                ? `<div class="qpl-cpop-l">${conns.map(c => `<div class="qpl-cpop-i${c.current ? ' me' : ''}">${c.img ? `<img src="${esc(c.img)}" alt="" loading="lazy">` : `<span class="qpl-cpop-g">${icon('users')}</span>`}<span>${esc(c.name)}</span>${c.current ? '<em>지금 채팅</em>' : ''}</div>`).join('')}</div>`
+                : '<div class="qpl-cpop-e">연결된 캐릭터가 없어요</div>'}</div>`;
+        }
+        const idx = sibs.indexOf(id);
+        const label = d.title || (multi ? `AU ${idx + 1}` : '태그 없음');
+        const field = state.auEdit
+            ? `<input class="qpl-ausel qpl-auin" id="qpl-title" value="${esc(d.title)}" placeholder="${grouped ? 'AU 이름' : '태그'}" aria-label="${grouped ? 'AU 이름' : '태그'}" autocomplete="off" spellcheck="false">`
+            : `<button class="qpl-ausel${multi ? '' : ' single'}${d.title ? '' : ' empty'}" data-act="au-menu"${multi ? ` aria-expanded="${state.auMenu}"` : ''}>${multi ? `<span class="qpl-dot${isCur ? ' on' : ''}"></span>` : ''}<span class="qpl-aut">${esc(label)}</span>${multi ? `<span class="qpl-aun">${idx + 1}/${sibs.length}</span>${icon(state.auMenu ? 'chevron-up' : 'chevron-down')}` : ''}</button>`;
+        const menu = multi && state.auMenu && !state.auEdit
+            ? `<div class="qpl-aumenu" role="listbox">${sibs.map((s, i) => `<div class="qpl-auitem${s === id ? ' on' : ''}" data-au="${esc(s)}" role="option" aria-selected="${s === id}"><span class="qpl-dot${s === currentAvatar() ? ' on' : ''}"></span><span class="qpl-aut">${esc(auLabel(s, i))}</span><span class="qpl-auh" aria-label="끌어서 순서 변경">${icon('grip-lines')}</span></div>`).join('')}</div>`
+            : '';
+        auRow = `<div class="qpl-aurow">${field}
+            <button class="qpl-aubtn" data-act="au-edit" title="${grouped ? 'AU 이름 바꾸기' : '태그 바꾸기'}" aria-label="${grouped ? 'AU 이름 바꾸기' : '태그 바꾸기'}">${icon(state.auEdit ? 'check' : 'pen')}</button>
+            ${grouped ? `<button class="qpl-aubtn" data-act="au-new" title="같은 이름으로 새 AU" aria-label="새 AU 만들기">${icon('plus')}</button>` : ''}
+            ${menu}</div>`;
+    }
+
+    const foot = state.create
+        ? `<div class="qpl-dfoot"><span class="qpl-dstate">이름은 꼭 적어 주세요</span>
+            <button class="qpl-btn" data-act="revert">취소</button>
+            <button class="qpl-btn qpl-primary" data-act="save">만들기</button></div>`
+        : `<div class="qpl-dfoot" hidden><span class="qpl-dstate dirty">저장 안 한 변경사항</span>
+            <button class="qpl-btn" data-act="revert">되돌리기</button>
+            <button class="qpl-btn qpl-primary" data-act="save">저장</button></div>`;
+
+    return `<div class="qpl-detail">
+        <div class="qpl-hero">
+            <button class="qpl-dav${isCur ? ' cur' : ''}" data-act="pick" title="프사 바꾸기" aria-label="프사 바꾸기">${avatar}</button>
+            <div class="qpl-id">
+                <input class="qpl-nm" id="qpl-name" value="${esc(d.name)}" placeholder="이름" aria-label="이름" autocomplete="off" spellcheck="false">
+                ${acts}
+            </div>
+            ${pop}
+        </div>
+        ${auRow}
+        <label class="qpl-desc"><span class="qpl-desc-n" id="qpl-count">${d.description.length.toLocaleString()}자</span>
+            <textarea id="qpl-text" aria-label="설명" placeholder="예: {{user}}는 28살 루마니아 고양이 수인이다." spellcheck="false">${esc(d.description)}</textarea></label>
+    </div>${foot}
+    <input type="file" id="qpl-file" accept="image/*" hidden>`;
+}
+
+function settingsHTML() {
+    const u = ui();
+    const seg = (key, opts) => `<div class="qpl-seg" data-set="${key}">${opts.map(([v, l]) => `<button data-v="${v}" aria-pressed="${u[key] === v}">${l}</button>`).join('')}</div>`;
+    const shape = r => `<span class="qpl-shp" style="border-radius:${r}"></span>`;
+    return `<div class="qpl-set">
+        <h3>모양</h3>
+        <div class="qpl-srow"><span class="k">포인트 색<small>T = 실리 테마의 인용문 색</small></span>
+            <div class="qpl-sw" data-set="accent">${ACCENTS.map(([v, l]) => `<button class="${v === 'theme' ? 'theme' : ''}" data-v="${v}" ${v === 'theme' ? '' : `style="background:${v}"`} aria-pressed="${u.accent === v}" title="${l}" aria-label="${l}"></button>`).join('')}</div></div>
+        <div class="qpl-srow"><span class="k">크기<small>팝업 글자·아이콘 전체</small></span>
+            <div class="qpl-range"><input type="range" id="qpl-scale" min="80" max="130" step="5" value="${u.scale}" aria-label="크기"><output id="qpl-scale-out">${u.scale}%</output></div></div>
+        <div class="qpl-srow"><span class="k">하단 버튼 모양</span>
+            ${seg('btnShape', [['circle', `${shape('50%')}원`], ['rounded', `${shape('3px')}둥근`], ['square', `${shape('0')}네모`]])}</div>
+        <div class="qpl-srow"><span class="k">채팅 고정 표시<small>하단 버튼에 보이는 방식</small></span>
+            ${seg('lockMark', [['badge', '핀'], ['ring', '테두리'], ['none', '안 함']])}</div>
+        <h3>목록</h3>
+        <div class="qpl-srow"><span class="k">같은 이름 묶기<small>이름이 같으면 AU로 묶어 보여줘요</small></span>
+            ${seg('group', [['on', '켜기'], ['off', '끄기']])}</div>
+        <h3>동작</h3>
+        <div class="qpl-srow"><span class="k">목록에서 적용<small>스크롤하다 닿은 건 무시해요</small></span>
+            ${seg('tap', [['single', '한 번 탭'], ['double', '두 번 탭']])}</div>
+        <div class="qpl-srow"><span class="k">열면 먼저 보여줄 탭</span>
+            ${seg('openTo', [['detail', '현재 페르소나'], ['last', '마지막 목록']])}</div>
+        <div class="qpl-ver">페르소나QL ${VERSION}</div>
+    </div>`;
+}
+
+function syncFooter() {
+    if (!menuEl || state.view !== 'detail') return;
+    const foot = menuEl.querySelector('.qpl-dfoot');
+    if (!foot) return;
+    if (state.create) {
+        foot.querySelector('[data-act="save"]').disabled = !state.draft.name.trim();
+        return;
+    }
+    const dirty = isDirty();
+    if (foot.hidden === dirty) foot.hidden = !dirty;
+}
+
+function ask(title, text, buttons) {
+    menuEl?.querySelector('.qpl-ask')?.remove();
+    const el = document.createElement('div');
+    el.className = 'qpl-ask';
+    el.innerHTML = `<div class="qpl-ask-card" role="alertdialog" aria-label="${esc(title)}"><b>${esc(title)}</b><p>${esc(text)}</p>
+        <div class="qpl-ask-btns">${buttons.map((b, i) => `<button class="qpl-btn${b.primary ? ' qpl-primary' : ''}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div></div>`;
+    el.addEventListener('click', e => {
+        e.stopPropagation();
+        const i = e.target.closest('[data-i]')?.dataset.i;
+        if (i === undefined) return;
+        el.remove();
+        buttons[Number(i)].fn?.();
+    });
+    menuEl.appendChild(el);
+    el.querySelector('[data-i="0"]')?.focus();
+}
+
+// ─── actions ─────────────────────────────────────────────────────────────────
+
+function setView(view) {
+    if (state.view === view && !state.create) return;
+    guard(() => {
+        state.view = view;
+        state.editOrder = false;
+        state.create = false;
+        scrollMemo = 0;
+        if (LIST_VIEWS.includes(view)) {
+            settings().lastView = view;
+            saveSettings();
+        }
+        if (view === 'detail') {
+            state.detailId = null;
+            state.followCurrent = true;
+            loadDraft();
+        }
+        render();
+        updatePopper();
+    });
+}
+
+function openDetail(id) {
+    guard(() => {
+        state.view = 'detail';
+        state.detailId = id;
+        state.followCurrent = false;
+        state.create = false;
+        state.editOrder = false;
+        loadDraft();
+        render();
+    });
+}
+
+function startCreate() {
+    guard(() => {
+        state.view = 'detail';
+        state.create = true;
+        state.detailId = null;
+        loadDraft();
+        render();
+        menuEl.querySelector('#qpl-name')?.focus();
+    });
+}
+
+async function withBusy(task) {
+    if (state.busy) return false;
+    state.busy = true;
+    menuEl?.classList.add('busy');
+    try {
+        return await task();
+    } catch (err) {
+        console.error(`[${MODULE}]`, err);
+        toastr.error(`문제가 생겼어요: ${err?.message ?? err}`);
+        return false;
+    } finally {
+        state.busy = false;
+        menuEl?.classList.remove('busy');
+    }
+}
+
+async function saveDraft() {
+    const d = state.draft;
+    const name = d.name.trim();
+    if (!name) {
+        toastr.warning('이름을 입력해 주세요.');
+        menuEl?.querySelector('#qpl-name')?.focus();
+        return false;
+    }
+    return withBusy(async () => {
+        if (state.create) {
+            const id = await createPersona({ name, title: d.title.trim(), description: d.description, file: d.file, crop: d.crop });
+            state.create = false;
+            state.detailId = id;
+            state.followCurrent = false;
+            loadDraft();
+            render();
+            toastr.success('새 페르소나를 만들었어요.');
+            return true;
+        }
+        const id = detailTarget();
+        const sibs = siblings(id);
+        const renameAll = name !== nameOf(id) && sibs.length > 1;
+        await savePersona(id, { name, title: d.title.trim(), description: d.description }, renameAll ? sibs : [id]);
+        loadDraft();
+        render();
+        toastr.success(renameAll ? `AU ${sibs.length}개 이름을 모두 바꿨어요.` : '저장했어요.');
+        return true;
+    });
+}
+
+async function pickAvatar(file) {
+    if (!file) return;
+    const cropped = await cropImage(file);
+    if (!cropped.ok) return;
+    if (state.create) {
+        state.draft.file = file;
+        state.draft.crop = cropped.crop;
+        if (state.draft.preview) URL.revokeObjectURL(state.draft.preview);
+        state.draft.preview = URL.createObjectURL(file);
+        render();
+        return;
+    }
+    const id = detailTarget();
+    const sibs = siblings(id);
+    const run = targets => withBusy(async () => {
+        for (const t of targets) await uploadAvatar(t, file, cropped.crop);
+        refreshPersonaPanel(id);
+        updateButton();
+        render();
+        toastr.success(targets.length > 1 ? `AU ${targets.length}개 프사를 모두 바꿨어요.` : '프사를 바꿨어요.');
+    });
+    if (sibs.length < 2) return run([id]);
+    ask('프사를 어디에 적용할까요?', `이름이 같은 AU가 ${sibs.length}개 있어요.`, [
+        { label: '취소' },
+        { label: '이 AU만', fn: () => run([id]) },
+        { label: `모두 (${sibs.length}개)`, primary: true, fn: () => run(sibs) },
+    ]);
+}
+
+function confirmDelete() {
+    const id = detailTarget();
+    const sibs = siblings(id);
+    const multi = sibs.length > 1;
+    if (personaIds().length <= 1) {
+        toastr.warning('페르소나가 하나뿐이라 지울 수 없어요.');
+        return;
+    }
+    ask(
+        multi ? '이 AU를 지울까요?' : '페르소나를 지울까요?',
+        multi
+            ? `“${nameOf(id)} · ${tagOf(id) || 'AU'}”가 실리에서도 삭제돼요. 되돌릴 수 없어요.`
+            : `“${nameOf(id)}”이(가) 실리에서도 삭제돼요. 설명과 프사가 모두 사라지고 되돌릴 수 없어요.`,
+        [
+            { label: '취소' },
+            {
+                label: '삭제', primary: true, fn: () => withBusy(async () => {
+                    const rest = await deletePersona(id);
+                    if (rest.length) {
+                        state.detailId = rest[0];
+                        state.followCurrent = false;
+                    } else {
+                        state.view = 'all';
+                        state.detailId = null;
+                    }
+                    loadDraft();
+                    render();
+                    toastr.success(multi ? 'AU를 삭제했어요.' : '페르소나를 삭제했어요.');
+                }),
+            },
+        ],
+    );
+}
+
+function newAU() {
+    guard(() => withBusy(async () => {
+        const id = await createAU(detailTarget());
+        state.view = 'detail';
+        state.detailId = id;
+        state.followCurrent = false;
+        loadDraft();
+        state.auEdit = true;
+        render();
+        const input = menuEl.querySelector('#qpl-title');
+        input?.focus();
+        input?.select();
+    }));
+}
+
+function toggleAuEdit() {
+    state.auEdit = !state.auEdit;
+    state.auMenu = false;
+    render();
+    if (state.auEdit) {
+        const input = menuEl.querySelector('#qpl-title');
+        input?.focus();
+        input?.select();
+    }
+}
+
+// ─── events ──────────────────────────────────────────────────────────────────
+
+const press = { timer: null, fired: false, moved: false, x: 0, y: 0 };
+let lastListScroll = 0;
+
+function onMenuClick(e) {
+    if (!e.target.isConnected || state.busy) return;
+    const target = e.target;
+
+    if (state.auMenu && !target.closest('.qpl-aurow')) {
+        state.auMenu = false;
+        render();
+        return;
+    }
+    if (state.connOpen && !target.closest('.qpl-cpop') && !target.closest('[data-act="conn"]')) {
+        state.connOpen = false;
+        render();
+        return;
+    }
+
+    const tab = target.closest('[data-view]');
+    if (tab) return setView(tab.dataset.view);
+
+    const setBtn = target.closest('[data-set] [data-v]');
+    if (setBtn) {
+        const key = setBtn.closest('[data-set]').dataset.set;
+        ui()[key] = setBtn.dataset.v;
+        saveSettings();
+        applyAccent();
+        updateButton();
+        render();
+        return;
+    }
+
+    const au = target.closest('[data-au]');
+    if (au) {
+        if (target.closest('.qpl-auh') || auDrag.justEnded) return;
+        if (au.dataset.au === detailTarget()) {
+            state.auMenu = false;
+            render();
+        } else openDetail(au.dataset.au);
+        return;
+    }
+
+    const act = target.closest('[data-act]')?.dataset.act;
+    if (act) return onAction(act);
+
+    const row = target.closest('.qpl-row');
+    if (row && !state.editOrder) onRowClick(e, row);
+}
+
+function onAction(act) {
+    const id = detailTarget();
+    switch (act) {
+        case 'new': return startCreate();
+        case 'order': state.editOrder = true; return render();
+        case 'order-done': return finishOrder();
+        case 'save': return saveDraft();
+        case 'revert':
+            if (state.create) {
+                state.create = false;
+                state.view = 'all';
+                loadDraft();
+            } else state.draft = { ...state.base, file: null, crop: null, preview: null };
+            return render();
+        case 'pick': return menuEl.querySelector('#qpl-file')?.click();
+        case 'apply': return applyPersona(id).then(render);
+        case 'conn': state.connOpen = !state.connOpen; state.auMenu = false; return render();
+        case 'fav': toggleFav(id); return render();
+        case 'link': toggleLink(id); return render();
+        case 'pin': return togglePin(id).then(render);
+        case 'delete': return confirmDelete();
+        case 'au-menu':
+            if (siblings(id).length < 2) return toggleAuEdit();
+            state.auMenu = !state.auMenu;
+            state.connOpen = false;
+            return render();
+        case 'au-edit': return toggleAuEdit();
+        case 'au-new': return newAU();
+    }
+}
+
+function onRowClick(e, row) {
+    const id = row.dataset.id;
+    const ra = e.target.closest('[data-ra]');
+    if (ra) {
+        const kind = ra.dataset.ra;
+        const keep = () => renderKeepScroll();
+        if (kind === 'fav') { toggleFav(id); keep(); }
+        else if (kind === 'link') { toggleLink(id); keep(); }
+        else togglePin(id).then(keep);
+        return;
+    }
+    if (press.fired) { press.fired = false; return; }
+    if (press.moved || Date.now() - lastListScroll < 300) return;
+
+    if (row.dataset.group) {
+        const key = row.dataset.group;
+        if (state.expanded.has(key)) state.expanded.delete(key); else state.expanded.add(key);
+        renderKeepScroll();
+        return;
+    }
+    const now = Date.now();
+    if (ui().tap === 'single' || (state.lastTap.id === id && now - state.lastTap.t < 320)) {
+        state.lastTap = { id: null, t: 0 };
+        applyPersona(id).then(renderKeepScroll);
+    } else {
+        state.lastTap = { id, t: now };
+    }
+}
+
+function clearPress() {
+    clearTimeout(press.timer);
+    press.timer = null;
+    menuEl?.querySelector('.qpl-row.pressing')?.classList.remove('pressing');
+}
+
+function onPointerDown(e) {
+    if (state.editOrder) return dragStart(e, listDrag, '.qpl-drag', '.qpl-row');
+    if (e.target.closest('.qpl-auh')) return dragStart(e, auDrag, '.qpl-auh', '.qpl-auitem');
+    const row = e.target.closest('.qpl-row');
+    if (!row || e.target.closest('[data-ra]')) return;
+    press.fired = false;
+    press.moved = false;
+    press.x = e.clientX;
+    press.y = e.clientY;
+    row.classList.add('pressing');
+    press.timer = setTimeout(() => {
+        press.timer = null;
+        press.fired = true;
+        row.classList.remove('pressing');
+        scrollMemo = menuEl.querySelector('.qpl-list')?.scrollTop ?? 0;
+        openDetail(row.dataset.id);
+    }, 450);
+}
+
+function onPointerMove(e) {
+    if (listDrag.active) return dragMove(e, listDrag);
+    if (auDrag.active) return dragMove(e, auDrag);
+    if (Math.abs(e.clientX - press.x) > 8 || Math.abs(e.clientY - press.y) > 8) {
+        press.moved = true;
+        if (press.timer) clearPress();
+    }
+}
+
+function onPointerUp() {
+    if (listDrag.active) return dragEnd(listDrag);
+    if (auDrag.active) return dragEnd(auDrag);
+    clearPress();
+}
+
+function onInput(e) {
+    const t = e.target;
+    if (t.id === 'qpl-scale') {
+        ui().scale = Number(t.value);
+        menuEl.style.setProperty('--qpl-zoom', String(ui().scale / 100));
+        menuEl.querySelector('#qpl-scale-out').textContent = `${t.value}%`;
+        saveSettings();
+        updatePopper();
+        return;
+    }
+    if (!state.draft) return;
+    if (t.id === 'qpl-name') state.draft.name = t.value;
+    else if (t.id === 'qpl-title') state.draft.title = t.value;
+    else if (t.id === 'qpl-text') {
+        state.draft.description = t.value;
+        const n = menuEl.querySelector('#qpl-count');
+        if (n) n.textContent = `${t.value.length.toLocaleString()}자`;
+    } else return;
+    syncFooter();
+}
+
+function onKeyDown(e) {
+    if (e.target.id === 'qpl-title' && e.key === 'Enter' && state.auEdit) {
+        e.preventDefault();
+        state.auEdit = false;
+        render();
+    }
+}
+
+function onChange(e) {
+    if (e.target.id === 'qpl-file') {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        pickAvatar(file);
+    }
+}
+
+// ─── drag to reorder (favorites / character tab / AU menu) ───────────────────
+
+const listDrag = { active: false };
+const auDrag = { active: false, justEnded: false };
+
+function dragStart(e, drag, handleSel, itemSel) {
+    const handle = e.target.closest(handleSel);
+    if (!handle) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const item = handle.closest(itemSel);
+    const items = [...item.parentElement.querySelectorAll(itemSel)];
+    Object.assign(drag, { active: true, item, items, from: items.indexOf(item), to: items.indexOf(item), y: e.clientY, h: item.offsetHeight });
+    item.classList.add('dragging');
+    handle.setPointerCapture?.(e.pointerId);
+}
+
+function dragMove(e, drag) {
+    e.preventDefault();
+    const { item, items, from, h } = drag;
+    const dy = Math.max(-from * h, Math.min((items.length - 1 - from) * h, e.clientY - drag.y));
+    item.style.transform = `translateY(${dy}px)`;
+    const to = Math.max(0, Math.min(items.length - 1, from + Math.round(dy / h)));
+    if (to === drag.to) return;
+    drag.to = to;
+    items.forEach((el, i) => {
+        if (el === item) return;
+        let shift = 0;
+        if (from < to && i > from && i <= to) shift = -h;
+        if (from > to && i >= to && i < from) shift = h;
+        el.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+}
+
+function dragEnd(drag) {
+    const { items, from, to } = drag;
+    drag.active = false;
+    const ids = items.map(el => el.dataset.id ?? el.dataset.au);
+    const [moved] = ids.splice(from, 1);
+    ids.splice(to, 0, moved);
+
+    if (drag === auDrag) {
+        settings().auOrder[groupKey(ids[0])] = ids;
+        saveSettings();
+        auDrag.justEnded = true;
+        setTimeout(() => { auDrag.justEnded = false; }, 0);
+        render();
+        return;
+    }
+    drag.order = ids;
+    items.forEach(el => { el.style.transform = ''; el.classList.remove('dragging'); });
+    items[from].parentElement.replaceChildren(...ids.map(id => items.find(el => el.dataset.id === id)));
+}
+
+function finishOrder() {
+    const ids = [...menuEl.querySelectorAll('.qpl-list .qpl-row')].map(el => el.dataset.id);
+    const s = settings();
+    if (state.view === 'fav') {
+        const shown = new Set(ids);
+        s.favorites = [...ids, ...s.favorites.filter(x => !shown.has(x))];
+    } else {
+        const conn = currentConnection();
+        if (conn) s.charOrder[`${conn.type}:${conn.id}`] = ids;
+    }
+    saveSettings();
+    state.editOrder = false;
+    render();
+}
+
+// ─── popup open / close ──────────────────────────────────────────────────────
+
+function applyAccent() {
+    const a = ui().accent;
+    const root = document.documentElement;
+    if (a === 'theme') root.style.removeProperty('--qpl-accent-custom');
+    else root.style.setProperty('--qpl-accent-custom', a);
+}
+
+function updatePopper() {
+    if (popper) requestAnimationFrame(() => popper?.update());
+}
+
+function openMenu() {
+    if (state.open) return;
+    state.open = true;
+    state.create = false;
+    state.editOrder = false;
+    state.detailId = null;
+    state.followCurrent = true;
+    state.view = ui().openTo === 'last' ? settings().lastView : 'detail';
+    scrollMemo = 0;
+    loadDraft();
+
+    menuEl = document.createElement('div');
+    menuEl.id = 'qplMenu';
+    menuEl.setAttribute('role', 'dialog');
+    menuEl.setAttribute('aria-label', '페르소나QL');
+    menuEl.addEventListener('click', onMenuClick);
+    menuEl.addEventListener('pointerdown', onPointerDown);
+    menuEl.addEventListener('pointermove', onPointerMove);
+    menuEl.addEventListener('pointerup', onPointerUp);
+    menuEl.addEventListener('pointercancel', () => { press.moved = true; onPointerUp(); });
+    menuEl.addEventListener('contextmenu', e => { if (e.target.closest('.qpl-row')) e.preventDefault(); });
+    menuEl.addEventListener('input', onInput);
+    menuEl.addEventListener('change', onChange);
+    menuEl.addEventListener('keydown', onKeyDown);
+    menuEl.addEventListener('scroll', e => { if (e.target.classList?.contains('qpl-list')) lastListScroll = Date.now(); }, { capture: true, passive: true });
+    menuEl.addEventListener('error', e => {
+        const img = e.target;
+        if (img instanceof HTMLImageElement && !img.dataset.fallback) {
+            img.dataset.fallback = '1';
+            img.src = DEFAULT_AVATAR;
+        }
+    }, true);
+    document.body.appendChild(menuEl);
+    render();
+
+    popper = Popper.createPopper(document.getElementById('qplBtn'), menuEl, {
+        placement: 'top-start',
+        modifiers: [
+            { name: 'offset', options: { offset: [0, 8] } },
+            { name: 'preventOverflow', options: { padding: 8 } },
+            { name: 'flip', options: { fallbackPlacements: ['top', 'top-end', 'bottom-start'] } },
+        ],
+    });
+    window.visualViewport?.addEventListener('resize', updatePopper);
 }
 
 function closeMenu() {
-    if (!isOpen) return;
-    isOpen = false;
-
-    // 드래그 중 메뉴가 닫히면 body에 남은 ghost 정리
-    $(document.body).children('.qpl-dragging').remove();
-
-    $('#qplMenu').stop(true).fadeOut(animation_duration, () => $('#qplMenu').remove());
-    if (popper) { popper.destroy(); popper = null; }
-
-    // visualViewport 리스너 정리
-    if (window.visualViewport) {
-        window.visualViewport.removeEventListener('resize', _onViewportResize);
-    }
-    // 더블탭 타이머 정리
-    if (_tapTimer) { clearTimeout(_tapTimer); _tapTimer = null; }
-}
-
-// ─── 뷰 전환 헬퍼 ────────────────────────────────────────────────────────────
-function switchToDetailView(avatarId) {
-    currentView = 'detail';
-    const $menu = $('#qplMenu');
-    $menu.find('.qpl-view-btn').removeClass('active');
-    $menu.find('.qpl-detail-btn').addClass('active');
-    $menu.find('.qpl-edit-btn').hide();
-    $menu.find('.qpl-list').hide();
-    $menu.find('.qpl-detail').show();
-    renderDetailView($menu.find('.qpl-detail'), avatarId);
-    requestAnimationFrame(() => { if (popper) popper.update(); });
-}
-
-function switchToListView($menu) {
-    $menu.find('.qpl-detail').hide();
-    $menu.find('.qpl-list').show();
-}
-
-// ─── 일반 목록 렌더 ────────────────────────────────────────────────────────────
-// [이슈 3] 이름 카테고리 분류: 0=특수문자, 1=한글, 2=영어
-function getNameCategory(name) {
-    const ch = (name || '')[0] || '';
-    if (/[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]/.test(ch)) return 1;
-    if (/[a-zA-Z]/.test(ch)) return 2;
-    return 0; // 특수문자/기타
-}
-
-function sortAvatars(avatarIds) {
-    return [...avatarIds].sort((a, b) => {
-        const na = power_user.personas?.[a] || a;
-        const nb = power_user.personas?.[b] || b;
-        const ca = getNameCategory(na);
-        const cb = getNameCategory(nb);
-        if (ca !== cb) return ca - cb;
-        return na.localeCompare(nb, 'ko');
+    if (!state.open) return;
+    guard(() => {
+        state.open = false;
+        clearPress();
+        popper?.destroy();
+        popper = null;
+        window.visualViewport?.removeEventListener('resize', updatePopper);
+        if (state.draft?.preview) URL.revokeObjectURL(state.draft.preview);
+        menuEl?.remove();
+        menuEl = null;
     });
 }
 
-function renderList($list, listIds, editMode) {
-    $list.empty();
-    listIds.forEach(id => $list.append(createRow(id, editMode)));
+function toggleMenu() {
+    if (state.open) closeMenu(); else openMenu();
 }
 
-// ─── 캐릭터 뷰 렌더 ────────────────────────────────────────────────────────────
-function renderCharView($list, charId) {
-    $list.empty();
-    const personaIds = getCharPersonas(charId);
-    if (!charId || personaIds.length === 0) {
-        $list.html(`
-            <div class="qpl-hint" style="display:block;text-align:center;padding:16px 14px;">
-                <i class="fa-solid fa-user" style="display:block;font-size:1.6em;margin-bottom:8px;opacity:0.3;"></i>
-                이 캐릭터에 연결된 페르소나가 없어요.<br>
-                <span style="font-size:0.85em;opacity:0.7;">페르소나 패널에서 👤를 눌러 연결하세요.</span>
-            </div>
-        `);
-        return;
-    }
-    personaIds.forEach(id => $list.append(createRow(id, false)));
+function onDocumentPointer(e) {
+    if (!state.open || state.busy || !e.target.isConnected) return;
+    const t = e.target;
+    if (t.closest('#qplMenu, #qplBtn, .popup, dialog, #toast-container')) return;
+    closeMenu();
 }
 
-// ─── 페르소나 아바타(프사) 변경 ───────────────────────────────────────────────
-async function changePersonaAvatar(avatarId, $inner) {
-    return new Promise((resolve) => {
-        const $fileInput = $('<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none">');
-        $('body').append($fileInput);
+// ─── bottom-bar button ───────────────────────────────────────────────────────
 
-        // file input 클릭이 body click.qpl 핸들러로 버블링되어 메뉴가 닫히는 것을 방지
-        $fileInput.on('click', e => e.stopPropagation());
-
-        $fileInput.on('change', async function () {
-            const file = this.files?.[0];
-            $fileInput.remove();
-            if (!file) { resolve(false); return; }
-
-            try {
-                const formData = new FormData();
-                formData.append('avatar', file, file.name);
-                formData.append('overwrite_name', avatarId);
-
-                // getRequestHeaders()로 ST 인증 헤더(CSRF 등) 포함
-                const baseHeaders = getRequestHeaders();
-                // FormData는 Content-Type 자동 설정되므로 제거
-                delete baseHeaders['Content-Type'];
-
-                const resp = await fetch('/api/avatars/upload', {
-                    method: 'POST',
-                    headers: baseHeaders,
-                    body: formData,
-                });
-                if (resp.ok) {
-                    // 서버가 반환한 실제 저장 파일명으로 캐시버스팅
-                    let finalId = avatarId;
-                    try {
-                        const json = await resp.json();
-                        if (json?.path) finalId = json.path;
-                        else if (json?.avatar) finalId = json.avatar;
-                    } catch {}
-
-                    const base = getImageUrl(finalId);
-                    const bust = base + (base.includes('?') ? '&' : '?') + '_t=' + Date.now();
-                    $inner.find('.qpl-detail-avatar').attr('src', bust);
-                    $('#qplBtnImg').attr('src', bust);
-                    $(`#qplMenu .qpl-row[data-avatar="${CSS.escape(avatarId)}"] .qpl-avatar`).attr('src', bust);
-                    $(`.avatar-container[data-avatar-id="${CSS.escape(avatarId)}"] img`).attr('src', bust);
-                    // ST 썸네일 캐시도 강제 갱신
-                    try { eventSource.emit(event_types.SETTINGS_UPDATED); } catch {}
-                    toastr.success('프로필 이미지가 변경되었습니다.');
-                    resolve(true);
-                } else {
-                    const text = await resp.text().catch(() => '');
-                    toastr.error('업로드 실패: ' + (text || resp.status));
-                    resolve(false);
-                }
-            } catch (err) {
-                console.error('[QPL] 아바타 업로드 실패:', err);
-                toastr.error('업로드에 실패했습니다.');
-                resolve(false);
-            }
-        });
-
-        $fileInput[0].click();
+function addButton() {
+    if (document.getElementById('qplBtn')) return true;
+    const host = document.getElementById('leftSendForm') ?? document.getElementById('send_form');
+    if (!host) return false;
+    const btn = document.createElement('div');
+    btn.id = 'qplBtn';
+    btn.tabIndex = 0;
+    btn.setAttribute('role', 'button');
+    btn.setAttribute('aria-label', '페르소나QL 열기');
+    btn.innerHTML = `<img id="qplBtnImg" alt="" src="${DEFAULT_AVATAR}"><span class="qpl-lockmark">${icon('thumbtack')}</span>`;
+    btn.querySelector('img').addEventListener('error', e => {
+        const img = e.currentTarget;
+        if (img.dataset.fallback) return;
+        img.dataset.fallback = '1';
+        img.src = DEFAULT_AVATAR;
     });
-}
-
-// ─── 상세 정보 패널 렌더 ─────────────────────────────────────────────────────
-function renderDetailView($container, avatarId) {
-    if (!avatarId) {
-        $container.html(`<div class="qpl-detail-empty">적용된 페르소나 없음</div>`);
-        return;
-    }
-    const { DOMPurify } = SillyTavern.libs;
-    const name      = power_user.personas?.[avatarId] || avatarId;
-    const desc      = power_user.persona_descriptions?.[avatarId] || {};
-    const tagText   = desc.title || '';
-    const content   = desc.description || '';
-    const imgUrl    = getImageUrl(avatarId);
-    const isActive  = avatarId === user_avatar;
-    const fav       = isFavorite(avatarId);
-    const charId    = getCurrentCharId();
-    const linked    = charId ? isCharPersona(charId, avatarId) : false;
-    const locked    = getLockedPersona() === avatarId;
-    const safeId    = DOMPurify.sanitize(avatarId);
-    const safeName  = DOMPurify.sanitize(name);
-
-    $container.html(`
-        <div class="qpl-detail-inner" data-avatar="${safeId}">
-
-            <!-- 상단: [💾 수정 내용 저장] [프사] [⭐👤📍] 3열 배열 -->
-            <div class="qpl-detail-top">
-                <div class="qpl-detail-left-col">
-                    <button class="qpl-detail-icon-btn qpl-detail-save-btn" title="수정 저장">
-                        <i class="fa-solid fa-floppy-disk"></i><span>수정 내용 저장</span>
-                    </button>
-                </div>
-                <div class="qpl-detail-avatar-wrap${isActive ? ' qpl-detail-active' : ''}">
-                    <img class="qpl-detail-avatar" src="${imgUrl}" alt="${safeName}" />
-                </div>
-                <div class="qpl-detail-right-col">
-                    <button class="qpl-detail-icon-btn qpl-detail-fav-btn${fav ? ' active' : ''}" title="${fav ? '즐겨찾기 해제' : '즐겨찾기 추가'}">
-                        <i class="fa-${fav ? 'solid' : 'regular'} fa-star"></i>
-                    </button>
-                    <button class="qpl-detail-icon-btn qpl-detail-char-btn${linked ? ' active' : ''}" title="${linked ? '캐릭터 고정 해제' : '현재 캐릭터에 고정'}">
-                        <i class="fa-${linked ? 'solid' : 'regular'} fa-user"></i>
-                    </button>
-                    <button class="qpl-detail-icon-btn qpl-detail-pin-btn${locked ? ' active' : ''}" title="${locked ? '채팅방 고정 해제' : '현재 채팅방에 고정'}">
-                        <i class="fa-${locked ? 'solid' : 'regular'} fa-thumbtack"></i>
-                    </button>
-                </div>
-            </div>
-
-            <!-- 편집 필드 -->
-            <div class="qpl-detail-fields">
-                <div class="qpl-detail-name-display">${DOMPurify.sanitize(name)}</div>
-                <input class="qpl-detail-tag-input" type="text" value="${DOMPurify.sanitize(tagText)}" placeholder="태그 (선택)" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" inputmode="search" />
-                <textarea class="qpl-detail-textarea" placeholder="페르소나 내용">${DOMPurify.sanitize(content)}</textarea>
-            </div>
-        </div>
-    `);
-
-    const $inner = $container.find('.qpl-detail-inner');
-
-    // ✔ 즐겨찾기
-    $inner.find('.qpl-detail-fav-btn').on('click', e => {
-        e.stopPropagation();
-        toggleFavorite(avatarId);
-        const now = isFavorite(avatarId);
-        $(e.currentTarget).toggleClass('active', now)
-            .attr('title', now ? '즐겨찾기 해제' : '즐겨찾기 추가')
-            .find('i').attr('class', `fa-${now ? 'solid' : 'regular'} fa-star`);
-        $(`.avatar-container[data-avatar-id="${CSS.escape(avatarId)}"] .qpl-fav-star`)
-            .toggleClass('active', now).find('i').attr('class', `fa-${now ? 'solid' : 'regular'} fa-star`);
-        $(`#qplMenu .qpl-row[data-avatar="${CSS.escape(avatarId)}"] .qpl-row-fav-btn`)
-            .toggleClass('active', now).find('i').attr('class', `fa-${now ? 'solid' : 'regular'} fa-star`);
-    });
-
-    // ✔ 캐릭터 고정
-    $inner.find('.qpl-detail-char-btn').on('click', e => {
-        e.stopPropagation();
-        const cid = getCurrentCharId();
-        if (!cid) { toastr.warning('현재 캐릭터를 찾을 수 없습니다.'); return; }
-        toggleCharPersona(cid, avatarId);
-        const now = isCharPersona(cid, avatarId);
-        $(e.currentTarget).toggleClass('active', now)
-            .attr('title', now ? '캐릭터 고정 해제' : '현재 캐릭터에 고정')
-            .find('i').attr('class', `fa-${now ? 'solid' : 'regular'} fa-user`);
-        refreshCharViewBtn();
-        $(`#qplMenu .qpl-row[data-avatar="${CSS.escape(avatarId)}"] .qpl-row-char-btn`)
-            .toggleClass('active', now).find('i').attr('class', `fa-${now ? 'solid' : 'regular'} fa-user`);
-        $(`.avatar-container[data-avatar-id="${CSS.escape(avatarId)}"] .qpl-char-link-btn`)
-            .toggleClass('active', now).find('i').attr('class', `fa-${now ? 'solid' : 'regular'} fa-user`);
-    });
-
-    // ✔ 채팅방 고정
-    $inner.find('.qpl-detail-pin-btn').on('click', async e => {
-        e.stopPropagation();
-        await toggleChatLock(avatarId);
-        const nowLocked = getLockedPersona() === avatarId;
-        $(e.currentTarget).toggleClass('active', nowLocked)
-            .attr('title', nowLocked ? '채팅방 고정 해제' : '현재 채팅방에 고정')
-            .find('i').attr('class', `fa-${nowLocked ? 'solid' : 'regular'} fa-thumbtack`);
-    });
-
-    // ✔ 현재 채팅방에 적용 (이슈 7)
-    $inner.find('.qpl-detail-apply-btn').on('click', async e => {
-        e.stopPropagation();
-        await setUserAvatar(avatarId);
-        updateButtonState();
-        $inner.find('.qpl-detail-avatar-wrap').addClass('qpl-detail-active');
-        $inner.find('.qpl-detail-apply-btn').addClass('active');
-        const tApply = QPL_THEMES[getQplTheme()] || QPL_THEMES.lavender;
-        $('#qplMenu .qpl-row').removeClass('qpl-active').css('background', '');
-        const $activeRow = $(`#qplMenu .qpl-row[data-avatar="${CSS.escape(avatarId)}"]`);
-        $activeRow.addClass('qpl-active').css('background', tApply.accent + '18');
-        $activeRow[0]?.style.setProperty('--qpl-active-bar', tApply.accent);
-        toastr.success(`"${name}" 페르소나를 적용했습니다.`);
-    });
-
-    // 💾 저장
-    $inner.find('.qpl-detail-save-btn').on('click', async e => {
-        e.stopPropagation();
-        const newTag     = $inner.find('.qpl-detail-tag-input').val().trim();
-        const newContent = $inner.find('.qpl-detail-textarea').val();
-
-        if (!power_user.persona_descriptions) power_user.persona_descriptions = {};
-        if (!power_user.persona_descriptions[avatarId]) power_user.persona_descriptions[avatarId] = {};
-        power_user.persona_descriptions[avatarId].title       = newTag;
-        power_user.persona_descriptions[avatarId].description = newContent;
-
-        // ST 설정 저장
-        try { SillyTavern.getContext().saveSettingsDebounced(); } catch {}
-
-        // QPL 목록 행 동기화
-        const $row = $(`#qplMenu .qpl-row[data-avatar="${CSS.escape(avatarId)}"]`);
-        $row.find('.qpl-name').text(name);
-        if (newTag) {
-            if ($row.find('.qpl-tag').length) $row.find('.qpl-tag').text(newTag).show();
-            else $row.find('.qpl-info').append(`<span class="qpl-tag">${DOMPurify.sanitize(newTag)}</span>`);
-        } else {
-            $row.find('.qpl-tag').hide();
-        }
-
-        // ST 네이티브 페르소나 패널 즉시 반영
-        try {
-            // 현재 선택된 페르소나 패널의 입력창 직접 갱신
-            const $descInput  = $('#persona_description_text, textarea[name="persona_description"]');
-            const $titleInput = $('#persona_description_title, input[name="persona_description_title"]');
-            if ($descInput.length)  { $descInput.val(newContent); $descInput.trigger('input').trigger('change'); }
-            if ($titleInput.length) { $titleInput.val(newTag);    $titleInput.trigger('input').trigger('change'); }
-
-            // 페르소나 패널 간략보기: 태그 텍스트만 업데이트
-            const $panel = $(`.avatar-container[data-avatar-id="${CSS.escape(avatarId)}"]`);
-            if ($panel.length) {
-                $panel.find('.ch_additional_info').text(newTag);
-            }
-        } catch (err) {
-            console.warn('[QPL] ST 편집 패널 동기화 실패:', err);
-        }
-
-        // ST SETTINGS_UPDATED 이벤트 emit → ST 자체 UI 갱신
-        try {
-            eventSource.emit(event_types.SETTINGS_UPDATED);
-        } catch (err) {
-            console.warn('[QPL] ST settings 갱신 실패:', err);
-        }
-
-        updateButtonState();
-
-        // 저장 버튼 시각 피드백
-        const $btn = $inner.find('.qpl-detail-save-btn');
-        $btn.addClass('saved');
-        setTimeout(() => {
-            $btn.removeClass('saved');
-            if (popper) popper.update();
-        }, 1200);
-        if (popper) popper.update();
-    });
-
-    // 입력 중 MutationObserver 일시정지 → 버벅임 방지
-    $inner.find('.qpl-detail-tag-input, .qpl-detail-textarea')
-        .on('focus', () => pauseObserver())
-        .on('blur',  () => resumeObserver());
-}
-
-// ─── 순서편집 모드 진입 ────────────────────────────────────────────────────────
-function enterEditMode(allAvatars) {
-    const charId  = getCurrentCharId();
-    const isChar  = currentView === 'char';
-    const listIds = isChar ? getCharPersonas(charId) : getSortedFavorites(allAvatars);
-
-    const $menu   = $('#qplMenu');
-    const $header = $menu.find('.qpl-header');
-    $header.html(`
-        <span class="qpl-header-title">
-            <i class="fa-solid fa-grip-lines"></i> 순서 편집
-        </span>
-        <button class="qpl-done-btn">
-            <i class="fa-solid fa-check"></i> 편집 완료
-        </button>
-    `);
-    // done-btn에 테마 accent 색 즉시 적용
-    requestAnimationFrame(() => applyQplTheme(getQplTheme()));
-
-    const $list = $menu.find('.qpl-list');
-    renderList($list, listIds, true);
-    setupTouchDrag($list);
-
-    $header.find('.qpl-done-btn').on('click', e => {
-        e.stopPropagation();
-        const newOrder = [];
-        $list.find('.qpl-row[data-avatar]').each(function () {
-            newOrder.push($(this).attr('data-avatar'));
-        });
-        if (isChar && charId) {
-            // 캐릭터 탭 순서 저장
-            const s = getSettings();
-            s.charPersonas[charId] = newOrder;
-            saveSettings();
-        } else {
-            saveCustomOrder(newOrder);
-        }
-        exitEditMode(allAvatars);
-    });
-
-    if (popper) popper.update();
-}
-
-function exitEditMode(allAvatars) {
-    const listIds = getSortedFavorites(allAvatars);
-    const charId  = getCurrentCharId();
-    const charPs  = getCharPersonas(charId);
-    const s       = getSettings();
-    const hasFavs = s.favorites.length > 0;
-
-    const $menu   = $('#qplMenu');
-    const $header = $menu.find('.qpl-header');
-
-    $header.html(`
-        <span class="qpl-header-title">🎭 페르소나Q</span>
-        <div class="qpl-header-actions">
-            <button class="qpl-view-btn qpl-detail-btn${currentView === 'detail' ? ' active' : ''}" title="현재 페르소나 정보">
-                <i class="fa-solid fa-id-card"></i>
-            </button>
-            <button class="qpl-view-btn qpl-all-btn${currentView === 'all' ? ' active' : ''}" title="전체 목록">
-                <i class="fa-solid fa-masks-theater"></i>
-            </button>
-            <button class="qpl-view-btn qpl-fav-btn${currentView === 'fav' ? ' active' : ''}" title="즐겨찾기 목록">
-                <i class="fa-solid fa-star"></i>
-            </button>
-            <button class="qpl-view-btn qpl-char-btn${charPs.length ? ' has-data' : ''}${currentView === 'char' ? ' active' : ''}" title="캐릭터 전용 페르소나">
-                <i class="fa-solid fa-user"></i>
-            </button>
-            <button class="qpl-theme-toggle-btn" title="테마 선택">🤍</button>
-            ${hasFavs || charPs.length ? `<button class="qpl-edit-btn" title="순서 편집"><i class="fa-solid fa-sort"></i></button>` : ''}
-        </div>
-    `);
-
-    $header.find('.qpl-theme-toggle-btn').on('click', e => {
-        e.stopPropagation();
-        $menu.find('.qpl-theme-bar').toggle();
-        requestAnimationFrame(() => { if (popper) popper.update(); });
-    });
-    $header.find('.qpl-detail-btn').on('click', e => {
-        e.stopPropagation();
-        if (currentView === 'detail') return;
-        switchToDetailView(user_avatar);
-    });
-    $header.find('.qpl-all-btn').on('click', e => {
-        e.stopPropagation();
-        if (currentView === 'all') return;
-        currentView = 'all';
-        $menu.find('.qpl-view-btn').removeClass('active');
-        $header.find('.qpl-all-btn').addClass('active');
-        $menu.find('.qpl-edit-btn').hide();
-        switchToListView($menu);
-        renderList($menu.find('.qpl-list'), sortAvatars(_allAvatars), false);
-        requestAnimationFrame(() => { if (popper) popper.update(); });
-    });
-    $header.find('.qpl-fav-btn').on('click', e => {
-        e.stopPropagation();
-        if (currentView === 'fav') return;
-        currentView = 'fav';
-        $menu.find('.qpl-view-btn').removeClass('active');
-        $header.find('.qpl-fav-btn').addClass('active');
-        switchToListView($menu);
-        applyQplTheme(getQplTheme());
-        const curFavs = getSettings().favorites.length > 0;
-        $menu.find('.qpl-edit-btn').toggle(curFavs);
-        if (curFavs) {
-            renderList($menu.find('.qpl-list'), getSortedFavorites(_allAvatars), false);
-        } else {
-            $menu.find('.qpl-list').html(`
-                <div class="qpl-hint" style="display:block;text-align:center;padding:16px 14px;">
-                    <i class="fa-regular fa-star" style="display:block;font-size:1.6em;margin-bottom:8px;opacity:0.3;"></i>
-                    즐겨찾기한 페르소나가 없어요.<br>
-                    <span style="font-size:0.85em;opacity:0.7;">페르소나 패널에서 ⭐를 눌러 추가하세요.</span>
-                </div>
-            `);
+    btn.addEventListener('click', e => { e.stopPropagation(); toggleMenu(); });
+    btn.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleMenu();
         }
     });
-    $header.find('.qpl-char-btn').on('click', e => {
-        e.stopPropagation();
-        if (currentView === 'char') return;
-        currentView = 'char';
-        $menu.find('.qpl-view-btn').removeClass('active');
-        $header.find('.qpl-char-btn').addClass('active');
-        switchToListView($menu);
-        const cid = getCurrentCharId();
-        $menu.find('.qpl-edit-btn').toggle(getCharPersonas(cid).length > 0);
-        renderCharView($menu.find('.qpl-list'), cid);
-        requestAnimationFrame(() => { if (popper) popper.update(); });
-    });
-    $header.find('.qpl-edit-btn').on('click', e => {
-        e.stopPropagation();
-        enterEditMode(allAvatars);
-    });
-
-    applyQplTheme(getQplTheme());
-
-    const $list = $menu.find('.qpl-list');
-    const $editBtn = $menu.find('.qpl-edit-btn');
-    if (currentView === 'detail') {
-        switchToDetailView(user_avatar);
-    } else if (currentView === 'all') {
-        $editBtn.hide();
-        switchToListView($menu);
-        renderList($list, sortAvatars(_allAvatars), false);
-    } else if (currentView === 'char') {
-        $editBtn.toggle(charPs.length > 0);
-        switchToListView($menu);
-        renderCharView($list, charId);
-    } else {
-        // fav
-        $editBtn.toggle(hasFavs);
-        switchToListView($menu);
-        if (hasFavs) {
-            renderList($list, listIds, false);
-        } else {
-            $list.html(`
-                <div class="qpl-hint" style="display:block;text-align:center;padding:16px 14px;">
-                    <i class="fa-regular fa-star" style="display:block;font-size:1.6em;margin-bottom:8px;opacity:0.3;"></i>
-                    즐겨찾기한 페르소나가 없어요.<br>
-                    <span style="font-size:0.85em;opacity:0.7;">페르소나 패널에서 ⭐를 눌러 추가하세요.</span>
-                </div>
-            `);
-        }
-    }
-
-    if (popper) popper.update();
+    host.appendChild(btn);
+    updateButton();
+    return true;
 }
 
-// ─── 터치/마우스 드래그 (QPM-style: in-container transform) ──────────────────
-// 행이 컨테이너 안에서 translateY로 움직임. 고스트 없음, body 탈출 없음.
-// handle에 setPointerCapture → 모바일 스크롤 충돌 방지.
-function setupTouchDrag($list) {
-    const list = $list[0];
-
-    let drag = null; // { el, fromIdx, currentIdx, rows, rowH }
-
-    function getRows() {
-        return [...list.querySelectorAll('.qpl-row')];
-    }
-
-    function applyPositions(fromIdx, toIdx, rows, dragEl, rowH) {
-        rows.forEach((r, i) => {
-            if (r === dragEl) return;
-            let shift = 0;
-            if (fromIdx < toIdx) {
-                if (i > fromIdx && i <= toIdx) shift = -rowH;
-            } else {
-                if (i >= toIdx && i < fromIdx) shift = rowH;
-            }
-            r.style.transition = 'transform 0.12s ease';
-            r.style.transform  = shift ? `translateY(${shift}px)` : '';
-        });
-    }
-
-    function resetStyles(rows) {
-        rows.forEach(r => {
-            r.style.transform  = '';
-            r.style.transition = '';
-            r.style.position   = '';
-            r.style.zIndex     = '';
-            r.style.opacity    = '';
-            r.style.boxShadow  = '';
-        });
-    }
-
-    function onPointerDown(e) {
-        if (drag) return;
-        const handle = e.target.closest('.qpl-drag-handle');
-        if (!handle) return;
-        const row = handle.closest('.qpl-row');
-        if (!row || !list.contains(row)) return;
-
-        e.preventDefault();
-        const rows  = getRows();
-        const idx   = rows.indexOf(row);
-        const rowH  = row.offsetHeight;
-
-        row.style.position  = 'relative';
-        row.style.zIndex    = '10';
-        row.style.opacity   = '0.88';
-        row.style.boxShadow = '0 4px 12px rgba(0,0,0,0.28)';
-        row.style.transition = 'none';
-
-        drag = { el: row, fromIdx: idx, currentIdx: idx, rows, rowH, startY: e.clientY };
-        handle.setPointerCapture(e.pointerId);
-    }
-
-    function onPointerMove(e) {
-        if (!drag) return;
-        e.preventDefault();
-        const { el, fromIdx, currentIdx, rows, rowH, startY } = drag;
-        const dy = e.clientY - startY;
-
-        const maxUp   = -(fromIdx * rowH);
-        const maxDown = (rows.length - 1 - fromIdx) * rowH;
-        const clamped = Math.max(maxUp, Math.min(maxDown, dy));
-        el.style.transform = `translateY(${clamped}px)`;
-
-        const newIdx = Math.max(0, Math.min(rows.length - 1,
-            fromIdx + Math.round(dy / rowH)));
-        if (newIdx !== currentIdx) {
-            drag.currentIdx = newIdx;
-            applyPositions(fromIdx, newIdx, rows, el, rowH);
+let buttonFrame = 0;
+function updateButton() {
+    cancelAnimationFrame(buttonFrame);
+    buttonFrame = requestAnimationFrame(() => {
+        const btn = document.getElementById('qplBtn');
+        if (!btn) return;
+        const id = currentAvatar();
+        const img = btn.querySelector('img');
+        const src = id ? imgUrl(id) : DEFAULT_AVATAR;
+        if (img.getAttribute('src') !== src) {
+            delete img.dataset.fallback;
+            img.src = src;
         }
-    }
-
-    function onPointerUp() {
-        if (!drag) return;
-        const { el, fromIdx, currentIdx, rows } = drag;
-        drag = null;
-
-        resetStyles(rows);
-
-        if (currentIdx !== fromIdx) {
-            // Re-order DOM to match new position
-            const parent = el.parentElement;
-            const siblings = [...parent.querySelectorAll('.qpl-row')];
-            // Remove and re-insert at new index
-            parent.removeChild(el);
-            const ref = siblings[currentIdx] ?? null;
-            // Adjust ref since el was removed
-            const adjustedSiblings = [...parent.querySelectorAll('.qpl-row')];
-            const insertBefore = adjustedSiblings[currentIdx] ?? null;
-            parent.insertBefore(el, insertBefore);
-        }
-
-        resumeObserver();
-        if (popper) popper.update();
-    }
-
-    list.addEventListener('pointerdown',   onPointerDown, { passive: false });
-    list.addEventListener('pointermove',   onPointerMove, { passive: false });
-    list.addEventListener('pointerup',     onPointerUp);
-    list.addEventListener('pointercancel', onPointerUp);
+        const tag = tagOf(id);
+        btn.title = id ? (tag ? `${nameOf(id)} — ${tag}` : nameOf(id)) : '페르소나QL';
+        btn.dataset.shape = ui().btnShape;
+        btn.dataset.mark = ui().lockMark;
+        btn.classList.toggle('locked', !!id && lockedPersona() === id);
+    });
 }
 
-// ─── 행 생성 ──────────────────────────────────────────────────────────────────
-function createRow(avatarId, editMode = false) {
-    const { DOMPurify } = SillyTavern.libs;
-    const name      = power_user.personas?.[avatarId] || avatarId;
-    const title     = power_user.persona_descriptions?.[avatarId]?.title || '';
-    const imgUrl    = getImageUrl(avatarId);
-    const isActive  = avatarId === user_avatar;
-    const isDefault = avatarId === power_user.default_persona;
-    const locked    = getLockedPersona() === avatarId;
-    const charId    = getCurrentCharId();
-    const fav       = isFavorite(avatarId);
-    const linked    = charId ? isCharPersona(charId, avatarId) : false;
-    const t         = QPL_THEMES[getQplTheme()] || QPL_THEMES.lavender;
+// ─── favorite star in SillyTavern's persona panel ────────────────────────────
 
-    const safeId    = DOMPurify.sanitize(avatarId);
-    const safeName  = DOMPurify.sanitize(name);
-    const safeTitle = DOMPurify.sanitize(title);
+function syncPanelStar(id) {
+    const star = document.querySelector(`#user_avatar_block .avatar-container[data-avatar-id="${CSS.escape(id)}"] .qpl-fav-star`);
+    if (!star) return;
+    const on = isFav(id);
+    star.classList.toggle('active', on);
+    star.setAttribute('aria-pressed', String(on));
+    star.title = on ? '즐겨찾기 해제' : '즐겨찾기';
+}
 
-    const $row = $(`
-        <div class="qpl-row${isActive ? ' qpl-active' : ''}${editMode ? ' qpl-edit-mode' : ''}" data-avatar="${safeId}">
-            ${editMode ? '<div class="qpl-drag-handle"><i class="fa-solid fa-grip-vertical"></i></div>' : ''}
-            <div class="qpl-avatar-wrap">
-                <img class="qpl-avatar${isDefault ? ' qpl-default' : ''}" src="${imgUrl}" alt="${safeName}" />
-            </div>
-            <div class="qpl-info">
-                <span class="qpl-name">${safeName}</span>
-                ${safeTitle ? `<span class="qpl-tag">${safeTitle}</span>` : ''}
-            </div>
-            ${!editMode ? `
-            <div class="qpl-row-actions">
-                <button class="qpl-row-fav-btn${fav ? ' active' : ''}" title="${fav ? '즐겨찾기 해제' : '즐겨찾기 추가'}">
-                    <i class="fa-${fav ? 'solid' : 'regular'} fa-star"></i>
-                </button>
-                <button class="qpl-row-char-btn${linked ? ' active' : ''}" title="${linked ? '캐릭터 연결 해제' : '현재 캐릭터에 연결'}">
-                    <i class="fa-${linked ? 'solid' : 'regular'} fa-user"></i>
-                </button>
-                <button class="qpl-pin-btn${locked ? ' active' : ''}" title="${locked ? '채팅방 고정 해제' : '현재 채팅방에 고정'}">
-                    <i class="fa-${locked ? 'solid' : 'regular'} fa-thumbtack"></i>
-                </button>
-            </div>` : ''}
-        </div>
-    `);
-
-    // active row: 테마 accent 배경 + left bar CSS var
-    if (isActive) {
-        $row.css('background', t.accent + '18');
-        $row[0].style.setProperty('--qpl-active-bar', t.accent);
-    }
-
-    // active 색: 핀만 accent, 별/캐릭터는 CSS 고정색이 담당
-    if (!editMode && locked) {
-        $row.find('.qpl-pin-btn').css('color', t.accent);
-    }
-
-    if (!editMode) {
-        // [이슈 6] 길게 누르기(500ms) → 상세창 / 더블탭(300ms) → 페르소나 적용
-        let _longPressTimer = null;
-        let _pressStartX = 0, _pressStartY = 0;
-
-        const highlightRow = () => {
-            const accentColor = t.accent;
-            $('#qplMenu .qpl-row').removeClass('qpl-active').css('background', '');
-            $row.addClass('qpl-active').css('background', accentColor + '18');
-            $row[0].style.setProperty('--qpl-active-bar', accentColor);
-        };
-
-        $row.on('pointerdown', e => {
-            if ($(e.target).closest('.qpl-row-fav-btn, .qpl-row-char-btn, .qpl-pin-btn').length) return;
-            _pressStartX = e.clientX;
-            _pressStartY = e.clientY;
-            _longPressTimer = setTimeout(() => {
-                _longPressTimer = null;
-                if (_tapTimer) { clearTimeout(_tapTimer); _tapTimer = null; }
-                highlightRow();
-                switchToDetailView(avatarId);
-            }, 500);
-        });
-
-        $row.on('pointermove', e => {
-            if (!_longPressTimer) return;
-            if (Math.abs(e.clientX - _pressStartX) > 8 || Math.abs(e.clientY - _pressStartY) > 8) {
-                clearTimeout(_longPressTimer);
-                _longPressTimer = null;
-            }
-        });
-
-        $row.on('pointerup pointercancel', () => {
-            if (_longPressTimer) { clearTimeout(_longPressTimer); _longPressTimer = null; }
-        });
-
-        // 더블탭 → 페르소나 적용
-        $row.on('click', e => {
-            if ($(e.target).closest('.qpl-row-fav-btn, .qpl-row-char-btn, .qpl-pin-btn').length) return;
-            if (_tapTimer) {
-                clearTimeout(_tapTimer);
-                _tapTimer = null;
-                highlightRow();
-                setUserAvatar(avatarId).then(() => updateButtonState());
-            } else {
-                _tapTimer = setTimeout(() => { _tapTimer = null; }, 300);
-            }
-        });
-
-        // ⭐ 즐겨찾기 토글
-        $row.find('.qpl-row-fav-btn').on('click', e => {
+function injectPanelStars() {
+    const block = document.getElementById('user_avatar_block');
+    if (!block) return;
+    for (const tile of block.querySelectorAll('.avatar-container[data-avatar-id]')) {
+        if (tile.querySelector('.qpl-fav-star')) continue;
+        const id = tile.dataset.avatarId;
+        const star = document.createElement('button');
+        star.type = 'button';
+        star.className = 'qpl-fav-star';
+        star.innerHTML = icon('star');
+        star.addEventListener('click', e => {
             e.stopPropagation();
-            toggleFavorite(avatarId);
-            const now = isFavorite(avatarId);
-            $(e.currentTarget).toggleClass('active', now)
-                .attr('title', now ? '즐겨찾기 해제' : '즐겨찾기 추가')
-                .find('i').attr('class', `fa-${now ? 'solid' : 'regular'} fa-star`);
-            // 페르소나 패널 별 버튼 동기화
-            $(`.avatar-container[data-avatar-id="${CSS.escape(avatarId)}"] .qpl-fav-star`)
-                .toggleClass('active', now)
-                .attr('title', now ? '즐겨찾기 해제' : '즐겨찾기 추가')
-                .find('i').attr('class', `fa-${now ? 'solid' : 'regular'} fa-star`);
-            // 즐겨찾기 탭에서 해제하면 즉시 행 제거
-            if (currentView === 'fav' && !now) {
-                $row.fadeOut(150, () => {
-                    $row.remove();
-                    const hasFavs = getSettings().favorites.length > 0;
-                    $('#qplMenu .qpl-edit-btn').toggle(hasFavs);
-                    if (!hasFavs) {
-                        $('#qplMenu .qpl-list').html(`
-                            <div class="qpl-hint" style="display:block;text-align:center;padding:16px 14px;">
-                                <i class="fa-regular fa-star" style="display:block;font-size:1.6em;margin-bottom:8px;opacity:0.3;"></i>
-                                즐겨찾기한 페르소나가 없어요.<br>
-                                <span style="font-size:0.85em;opacity:0.7;">페르소나 패널에서 ⭐를 눌러 추가하세요.</span>
-                            </div>
-                        `);
-                    }
-                });
-            } else {
-                const hasFavs = getSettings().favorites.length > 0;
-                if (currentView === 'fav') $('#qplMenu .qpl-edit-btn').toggle(hasFavs);
-            }
+            e.preventDefault();
+            toggleFav(id);
+            if (state.open) renderKeepScroll();
         });
-
-        // 👤 캐릭터 연결 토글
-        $row.find('.qpl-row-char-btn').on('click', e => {
-            e.stopPropagation();
-            const cid = getCurrentCharId();
-            if (!cid) { toastr.warning('현재 캐릭터를 찾을 수 없습니다.'); return; }
-            toggleCharPersona(cid, avatarId);
-            const now = isCharPersona(cid, avatarId);
-            $(e.currentTarget).toggleClass('active', now)
-                .attr('title', now ? '캐릭터 연결 해제' : '현재 캐릭터에 연결')
-                .find('i').attr('class', `fa-${now ? 'solid' : 'regular'} fa-user`);
-            // 페르소나 패널 👤 버튼 동기화
-            $(`.avatar-container[data-avatar-id="${CSS.escape(avatarId)}"] .qpl-char-link-btn`)
-                .toggleClass('active', now)
-                .attr('title', now ? '이 캐릭터 연결 해제' : '현재 캐릭터에 연결')
-                .find('i').attr('class', `fa-${now ? 'solid' : 'regular'} fa-user`);
-            // 헤더 👤 버튼 갱신
-            refreshCharViewBtn();
-            // 캐릭터 탭에서 해제하면 즉시 행 제거
-            if (currentView === 'char' && !now) {
-                $row.fadeOut(150, () => {
-                    $row.remove();
-                    const remaining = getCharPersonas(cid).length;
-                    $('#qplMenu .qpl-edit-btn').toggle(remaining > 0);
-                    if (remaining === 0) renderCharView($('#qplMenu .qpl-list'), cid);
-                });
-            } else if (currentView === 'char') {
-                $('#qplMenu .qpl-edit-btn').toggle(getCharPersonas(cid).length > 0);
-            }
-        });
-
-        // 📌 채팅방 고정
-        $row.find('.qpl-pin-btn').on('click', async e => {
-            e.stopPropagation();
-            const $btn = $(e.currentTarget);
-            const willLock = !$btn.hasClass('active');
-            $btn.toggleClass('active', willLock)
-                .css('color', willLock ? t.accent : '')
-                .find('i').attr('class', `fa-${willLock ? 'solid' : 'regular'} fa-thumbtack`);
-            await toggleChatLock(avatarId);
-        });
+        const anchor = tile.querySelector('.ch_additional_info') ?? tile.querySelector('.ch_name');
+        if (anchor) anchor.before(star); else tile.appendChild(star);
+        syncPanelStar(id);
     }
-
-    return $row;
 }
 
-// ─── 즐겨찾기 별 + 캐릭터 연결 버튼 주입 ────────────────────────────────────
-function injectFavoriteStars() {
-    const charId = getCurrentCharId();
-
-    $('.avatar-container[data-avatar-id]').each(function () {
-        const $item    = $(this);
-        const avatarId = $item.attr('data-avatar-id');
-        if (!avatarId) return;
-
-        // ⭐ 즐겨찾기 버튼
-        if (!$item.find('.qpl-fav-star').length) {
-            const fav   = isFavorite(avatarId);
-            const $star = $(`
-                <button class="qpl-fav-star${fav ? ' active' : ''}" title="${fav ? '즐겨찾기 해제' : '즐겨찾기 추가'}">
-                    <i class="fa-${fav ? 'solid' : 'regular'} fa-star"></i>
-                </button>
-            `);
-            $star.on('click', function (e) {
-                e.stopPropagation(); e.preventDefault();
-                toggleFavorite(avatarId);
-                const now = isFavorite(avatarId);
-                $(this).toggleClass('active', now)
-                       .attr('title', now ? '즐겨찾기 해제' : '즐겨찾기 추가')
-                       .find('i').attr('class', `fa-${now ? 'solid' : 'regular'} fa-star`);
-            });
-
-            const $title = $item.find('.ch_additional_info').first();
-            const $name  = $item.find('.ch_name').first();
-            if ($title.length) $title.before($star);
-            else if ($name.length) $name.after($star);
-            else $item.append($star);
-        }
-
-        // 👤 캐릭터 연결 버튼
-        if (!$item.find('.qpl-char-link-btn').length) {
-            const linked = charId ? isCharPersona(charId, avatarId) : false;
-            const $link  = $(`
-                <button class="qpl-char-link-btn${linked ? ' active' : ''}"
-                        title="${linked ? '이 캐릭터 연결 해제' : '현재 캐릭터에 연결'}">
-                    <i class="fa-${linked ? 'solid' : 'regular'} fa-user"></i>
-                </button>
-            `);
-            $link.on('click', function (e) {
-                e.stopPropagation(); e.preventDefault();
-                // 클릭 시점에 charId를 새로 가져옴 (클로저 stale 방지)
-                const currentCharId = getCurrentCharId();
-                if (!currentCharId) { toastr.warning('현재 캐릭터를 찾을 수 없습니다.'); return; }
-                toggleCharPersona(currentCharId, avatarId);
-                const now = isCharPersona(currentCharId, avatarId);
-                $(this).toggleClass('active', now)
-                       .attr('title', now ? '이 캐릭터 연결 해제' : '현재 캐릭터에 연결')
-                       .find('i').attr('class', `fa-${now ? 'solid' : 'regular'} fa-user`);
-                refreshCharViewBtn();
-            });
-            // 별 버튼 바로 뒤에 삽입, 별이 없으면 같은 위치 fallback
-            const $star = $item.find('.qpl-fav-star');
-            if ($star.length) $star.after($link);
-            else {
-                const $title = $item.find('.ch_additional_info').first();
-                const $name  = $item.find('.ch_name').first();
-                if ($title.length) $title.before($link);
-                else if ($name.length) $name.after($link);
-                else $item.append($link);
-            }
-        } else {
-            // 이미 버튼이 있으면 현재 캐릭터 기준으로 상태만 갱신
-            const fresh = getCurrentCharId();
-            const now   = fresh ? isCharPersona(fresh, avatarId) : false;
-            $item.find('.qpl-char-link-btn')
-                 .toggleClass('active', now)
-                 .attr('title', now ? '이 캐릭터 연결 해제' : '현재 캐릭터에 연결')
-                 .find('i').attr('class', `fa-${now ? 'solid' : 'regular'} fa-user`);
-        }
-    });
+let panelObserved = false;
+function watchPersonaPanel() {
+    const block = document.getElementById('user_avatar_block');
+    if (!block || panelObserved) return;
+    panelObserved = true;
+    let queued = false;
+    new MutationObserver(() => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(() => {
+            queued = false;
+            injectPanelStars();
+        });
+    }).observe(block, { childList: true });
+    injectPanelStars();
 }
 
-let _observer = null;
-let _observerPaused = false;
+// ─── init ────────────────────────────────────────────────────────────────────
 
-function pauseObserver()  { _observerPaused = true; }
-function resumeObserver() { _observerPaused = false; }
-
-function setupPanelObserver() {
-    let timer = null;
-    _observer = new MutationObserver((mutations) => {
-        if (_observerPaused) return;
-        // QPL 메뉴 자신의 변화는 무시 (자기 렌더링이 injectFavoriteStars를 재호출하는 루프 방지)
-        const qplMenu = document.getElementById('qplMenu');
-        const qplBtn  = document.getElementById('qplBtn');
-        if (mutations.every(m =>
-            (qplMenu && qplMenu.contains(m.target)) ||
-            (qplBtn  && qplBtn.contains(m.target))
-        )) return;
-        clearTimeout(timer);
-        timer = setTimeout(injectFavoriteStars, 300);
-    });
-    _observer.observe(document.body, { childList: true, subtree: true });
+function onContextChanged() {
+    updateButton();
+    if (!state.open || isDirty() || state.busy) return;
+    if (state.view === 'detail' && !state.create && (state.followCurrent || !exists(state.detailId))) {
+        state.detailId = null;
+        loadDraft();
+    }
+    renderKeepScroll();
 }
 
-// ─── 초기화 ────────────────────────────────────────────────────────────────────
-jQuery(async () => {
+jQuery(() => {
     try {
-        getSettings();
-        setupPanelObserver();
+        settings();
+        applyAccent();
 
-        // 캐릭터 전환 시: 연결된 페르소나가 여러 개이고 채팅 고정 없으면 선택 팝업
-        eventSource.on(event_types.CHAT_CHANGED, () => {
-            updateButtonState();
-            setTimeout(injectFavoriteStars, 200);
-            try {
-                const charId  = getCurrentCharId();
-                const charPs  = getCharPersonas(charId);
-                const locked  = getLockedPersona();
-                if (charPs.length === 1 && !locked) {
-                    setUserAvatar(charPs[0]).then(() => updateButtonState());
-                }
-            } catch (err) {
-                console.warn(`[${MODULE_NAME}] CHAT_CHANGED 페르소나 처리 오류:`, err);
-            }
-        });
+        if (!addButton()) {
+            let tries = 0;
+            const timer = setInterval(() => {
+                if (addButton() || ++tries > 20) clearInterval(timer);
+            }, 500);
+        }
+        watchPersonaPanel();
 
-        eventSource.on(event_types.SETTINGS_UPDATED, updateButtonState);
+        eventSource.on(event_types.CHAT_CHANGED, onContextChanged);
+        eventSource.on(event_types.SETTINGS_UPDATED, updateButton);
+        if (event_types.PERSONA_CHANGED) eventSource.on(event_types.PERSONA_CHANGED, onContextChanged);
         eventSource.on(event_types.APP_READY, () => {
-            addQuickPersonaButton();
-            updateButtonState();
-            setTimeout(injectFavoriteStars, 800);
+            addButton();
+            updateButton();
+            watchPersonaPanel();
         });
-        addQuickPersonaButton();
-        setTimeout(injectFavoriteStars, 1200); // 초기 주입
-        $(document.body).on('click.qpl', e => {
-            if (isOpen && !e.target.closest('#qplMenu') && !e.target.closest('#qplBtn')) closeMenu();
+
+        document.addEventListener('pointerdown', onDocumentPointer, true);
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape' && state.open && !menuEl?.querySelector('.qpl-ask')) closeMenu();
         });
-        updateButtonState();
-        console.log(`[${MODULE_NAME}] ✅ 로드 완료`);
+        console.log(`[${MODULE}] ${VERSION} loaded`);
     } catch (err) {
-        console.error(`[${MODULE_NAME}] ❌ 초기화 오류:`, err);
+        console.error(`[${MODULE}] init failed`, err);
     }
 });
