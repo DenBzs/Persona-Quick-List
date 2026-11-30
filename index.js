@@ -5,7 +5,7 @@ import * as personas from '../../../personas.js';
 
 const MODULE = 'Persona-Quick-List';
 const OLD_MODULE = 'Quick-Persona-List';
-const VERSION = '2.1.0';
+const VERSION = '2.1.1';
 const DEFAULT_AVATAR = 'img/user-default.png';
 const LIST_VIEWS = ['all', 'fav', 'char'];
 const ACCENTS = [
@@ -691,7 +691,7 @@ function detailHTML() {
             <button class="qpl-ia${linked ? ' on' : ''}" data-act="link" title="${esc(target ? `${target.name}에 연결` : '지금 캐릭터에 연결')}" aria-label="지금 캐릭터에 연결" aria-pressed="${linked}">${icon('user')}</button>
             <button class="qpl-ia${locked ? ' on' : ''}" data-act="pin" title="이 채팅에 고정" aria-label="이 채팅에 고정" aria-pressed="${locked}">${icon('thumbtack')}</button>
             <span class="qpl-asep"></span>
-            <button class="qpl-ia" data-act="copy" title="복사 (프사·이름·설명 그대로)" aria-label="이 페르소나 복사">${icon('clone')}</button>
+            <button class="qpl-ia qpl-copy" data-act="copy" title="복사 (프사·이름·설명 그대로)" aria-label="이 페르소나 복사">${icon('clone')}</button>
             <button class="qpl-ia qpl-del" data-act="delete" title="${multi ? '이 AU 삭제' : '페르소나 삭제'}" aria-label="${multi ? '이 AU 삭제' : '페르소나 삭제'}">${icon('trash-can')}</button>
         </div>`;
         if (state.connOpen) {

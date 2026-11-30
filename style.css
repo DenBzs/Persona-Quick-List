@@ -35,6 +35,7 @@
 #form_sheld { position: relative; }
 
 #qplMenu {
+    white-space: normal;
     --qpl-fg: var(--SmartThemeBodyColor);
     --qpl-muted: var(--SmartThemeEmColor);
     --qpl-bg: var(--SmartThemeBlurTintColor);
@@ -371,11 +372,13 @@
 .qpl-ia.qpl-del { opacity: .85; }
 .qpl-ia.qpl-del:hover { opacity: 1; color: #e0605a !important; }
 
-.qpl-ia.qpl-conn { width: auto; padding: 0 5px; display: inline-flex; align-items: center; gap: 3px; }
+.qpl-ia.qpl-conn { width: 34px; padding: 0 0 0 7px; display: flex; align-items: center; justify-content: flex-start; }
+.qpl-ia.qpl-copy { opacity: .75; }
 
 .qpl-cnt {
-    align-self: flex-start;
-    margin-top: 4px;
+    position: absolute;
+    right: 4px;
+    top: 4px;
     font-size: 9px;
     font-weight: 700;
     line-height: 1;
