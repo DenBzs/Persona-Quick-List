@@ -5,7 +5,7 @@ import * as personas from '../../../personas.js';
 
 const MODULE = 'Persona-Quick-List';
 const OLD_MODULE = 'Quick-Persona-List';
-const VERSION = '2.1.1';
+const VERSION = '2.2.0';
 const DEFAULT_AVATAR = 'img/user-default.png';
 const LIST_VIEWS = ['all', 'fav', 'char'];
 const ACCENTS = [
@@ -346,17 +346,17 @@ async function createPersona({ name, title, description, file, crop }) {
     return id;
 }
 
-/** New persona with the same name and picture; `copy` also carries over the tag, description and lorebook. */
-async function createAU(sourceId, { copy = false } = {}) {
+/** New persona with the same name and picture, shown as the next AU. */
+async function createAU(sourceId) {
     const name = nameOf(sourceId);
     const id = newAvatarId(name);
     const src = descriptor(sourceId);
-    const title = copy ? `${src.title || name} 복사` : '새 AU';
-    const description = copy ? src.description ?? '' : '';
+    const title = '새 AU';
+    const description = '';
     power_user.personas[id] = name;
     power_user.persona_descriptions[id] = {
         description, position: src.position ?? 0, depth: src.depth ?? 2, role: src.role ?? 0,
-        lorebook: copy ? src.lorebook ?? '' : '', connections: [], title,
+        lorebook: '', connections: [], title,
     };
     saveSettings();
     try {
@@ -691,7 +691,7 @@ function detailHTML() {
             <button class="qpl-ia${linked ? ' on' : ''}" data-act="link" title="${esc(target ? `${target.name}에 연결` : '지금 캐릭터에 연결')}" aria-label="지금 캐릭터에 연결" aria-pressed="${linked}">${icon('user')}</button>
             <button class="qpl-ia${locked ? ' on' : ''}" data-act="pin" title="이 채팅에 고정" aria-label="이 채팅에 고정" aria-pressed="${locked}">${icon('thumbtack')}</button>
             <span class="qpl-asep"></span>
-            <button class="qpl-ia qpl-copy" data-act="copy" title="복사 (프사·이름·설명 그대로)" aria-label="이 페르소나 복사">${icon('clone')}</button>
+            ${grouped ? `<button class="qpl-ia qpl-add" data-act="au-new" title="같은 이름·프사로 새 AU" aria-label="새 AU 만들기">${icon('plus')}</button>` : ''}
             <button class="qpl-ia qpl-del" data-act="delete" title="${multi ? '이 AU 삭제' : '페르소나 삭제'}" aria-label="${multi ? '이 AU 삭제' : '페르소나 삭제'}">${icon('trash-can')}</button>
         </div>`;
         if (state.connOpen) {
@@ -709,7 +709,8 @@ function detailHTML() {
             : '';
         auRow = `<div class="qpl-aurow">${field}
             <button class="qpl-aubtn" data-act="au-edit" title="${grouped ? 'AU 이름 바꾸기' : '태그 바꾸기'}" aria-label="${grouped ? 'AU 이름 바꾸기' : '태그 바꾸기'}">${icon(state.auEdit ? 'check' : 'pen')}</button>
-            ${grouped ? `<button class="qpl-aubtn" data-act="au-new" title="같은 이름으로 새 AU" aria-label="새 AU 만들기">${icon('plus')}</button>` : ''}
+            ${grouped ? `<button class="qpl-aubtn" data-act="au-prev" title="이전 AU" aria-label="이전 AU"${multi ? '' : ' disabled'}>${icon('arrow-left')}</button>
+            <button class="qpl-aubtn" data-act="au-next" title="다음 AU" aria-label="다음 AU"${multi ? '' : ' disabled'}>${icon('arrow-right')}</button>` : ''}
             ${menu}</div>`;
     }
 
@@ -945,10 +946,9 @@ function confirmDelete() {
     );
 }
 
-function newAU({ copy = false } = {}) {
+function newAU() {
     guard(() => withBusy(async () => {
-        const id = await createAU(detailTarget(), { copy });
-        if (copy) toastr.success('복사했어요.');
+        const id = await createAU(detailTarget());
         state.view = 'detail';
         state.detailId = id;
         state.followCurrent = false;
@@ -980,13 +980,18 @@ function onMenuClick(e) {
     if (!e.target.isConnected || state.busy) return;
     const target = e.target;
 
+    // A tap outside an open AU menu or connection list closes it, and still does what was tapped.
+    const act = target.closest('[data-act]')?.dataset.act;
+    let closed = false;
     if (state.auMenu && !target.closest('.qpl-aurow')) {
         state.auMenu = false;
-        render();
-        return;
+        closed = true;
     }
-    if (state.connOpen && !target.closest('.qpl-cpop') && !target.closest('[data-act="conn"]')) {
+    if (state.connOpen && !target.closest('.qpl-cpop') && act !== 'conn') {
         state.connOpen = false;
+        closed = true;
+    }
+    if (closed && (!act || act === 'au-menu')) {
         render();
         return;
     }
@@ -1015,7 +1020,6 @@ function onMenuClick(e) {
         return;
     }
 
-    const act = target.closest('[data-act]')?.dataset.act;
     if (act) return onAction(act);
 
     const row = target.closest('.qpl-row');
@@ -1050,7 +1054,13 @@ function onAction(act) {
             return render();
         case 'au-edit': return toggleAuEdit();
         case 'au-new': return newAU();
-        case 'copy': return newAU({ copy: true });
+        case 'au-prev':
+        case 'au-next': {
+            const sibs = siblings(id);
+            if (sibs.length < 2) return;
+            const step = act === 'au-next' ? 1 : -1;
+            return openDetail(sibs[(sibs.indexOf(id) + step + sibs.length) % sibs.length]);
+        }
     }
 }
 
