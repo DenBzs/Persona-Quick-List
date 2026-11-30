@@ -2,11 +2,10 @@ import { eventSource, event_types, getRequestHeaders, getThumbnailUrl } from '..
 import * as script from '../../../../script.js';
 import { power_user } from '../../../power-user.js';
 import * as personas from '../../../personas.js';
-import { Popper } from '../../../../lib.js';
 
 const MODULE = 'Persona-Quick-List';
 const OLD_MODULE = 'Quick-Persona-List';
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 const DEFAULT_AVATAR = 'img/user-default.png';
 const LIST_VIEWS = ['all', 'fav', 'char'];
 const ACCENTS = [
@@ -25,6 +24,7 @@ const UI_DEFAULTS = {
     openTo: 'detail',
     group: 'on',
     scale: 100,
+    allMode: 'name',
 };
 
 // ─── settings ────────────────────────────────────────────────────────────────
@@ -472,7 +472,6 @@ const state = {
 };
 
 let menuEl = null;
-let popper = null;
 let scrollMemo = 0;
 
 const detailTarget = () => state.detailId && exists(state.detailId) ? state.detailId : currentAvatar();
@@ -600,6 +599,7 @@ function listHTML() {
     let ids;
     let body;
     let action = '';
+    let filter = '';
     if (view === 'all') {
         ids = sortedIds();
         action = `<button class="qpl-foot-btn" data-act="new">${icon('plus')}새 페르소나</button>`;
@@ -610,7 +610,16 @@ function listHTML() {
                 if (!groups.has(k)) groups.set(k, []);
                 groups.get(k).push(id);
             }
-            body = [...groups.entries()].map(([k, ms]) => ms.length > 1 ? groupHTML(k, siblings(ms[0])) : rowHTML(ms[0])).join('');
+            let entries = [...groups.entries()];
+            const hasAU = entries.some(([, ms]) => ms.length > 1);
+            const mode = hasAU ? ui().allMode : 'name';
+            if (mode === 'au') entries = entries.filter(([, ms]) => ms.length > 1);
+            if (mode === 'first') entries = [...entries.filter(([, ms]) => ms.length > 1), ...entries.filter(([, ms]) => ms.length < 2)];
+            if (hasAU) {
+                filter = `<div class="qpl-filter"><div class="qpl-seg" data-set="allMode">${[['name', '이름순'], ['first', 'AU 먼저'], ['au', 'AU만']]
+                    .map(([v, l]) => `<button data-v="${v}" aria-pressed="${mode === v}">${l}</button>`).join('')}</div></div>`;
+            }
+            body = entries.map(([k, ms]) => ms.length > 1 ? groupHTML(k, siblings(ms[0])) : rowHTML(ms[0])).join('');
         } else {
             body = ids.map(id => rowHTML(id)).join('');
         }
@@ -632,7 +641,8 @@ function listHTML() {
     const foot = state.editOrder
         ? '<div class="qpl-foot"><span class="qpl-hint">손잡이를 끌어서 순서를 바꿔요</span></div>'
         : `<div class="qpl-foot"><span class="qpl-hint"><span><b>${tapLabel}</b> 적용</span><span><b>길게</b> 자세히</span></span>${action}</div>`;
-    return `<div class="qpl-list">${body}</div>${ids.length || action ? foot : ''}`;
+    if (!body) body = emptyHTML('layer-group', 'AU로 묶인 페르소나가 없어요', '이름이 같은 페르소나가 생기면 여기 모여요.');
+    return `${filter}<div class="qpl-list">${body}</div>${ids.length || action ? foot : ''}`;
 }
 
 function detailHTML() {
@@ -789,7 +799,7 @@ function setView(view) {
             loadDraft();
         }
         render();
-        updatePopper();
+        schedulePosition();
     });
 }
 
@@ -1109,7 +1119,7 @@ function onInput(e) {
         menuEl.style.setProperty('--qpl-zoom', String(ui().scale / 100));
         menuEl.querySelector('#qpl-scale-out').textContent = `${t.value}%`;
         saveSettings();
-        updatePopper();
+        schedulePosition();
         return;
     }
     if (!state.draft) return;
@@ -1217,9 +1227,43 @@ function applyAccent() {
     else root.style.setProperty('--qpl-accent-custom', a);
 }
 
-function updatePopper() {
-    if (popper) requestAnimationFrame(() => popper?.update());
+const MAX_HEIGHT = 384;
+const MIN_HEIGHT = 160;
+const GAP = 8;
+let followUntil = 0;
+let followFrame = 0;
+
+/** Keeps the popup above the bottom-bar button and inside the visible viewport. */
+function positionMenu() {
+    const btn = document.getElementById('qplBtn');
+    if (!menuEl || !btn) return;
+    const r = btn.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const viewTop = vv ? vv.offsetTop : 0;
+    const viewLeft = vv ? vv.offsetLeft : 0;
+    const viewWidth = vv ? vv.width : window.innerWidth;
+    const width = menuEl.offsetWidth;
+    const height = Math.round(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, r.top - viewTop - GAP * 2)));
+    const left = Math.round(Math.min(Math.max(r.left, viewLeft + GAP), viewLeft + viewWidth - width - GAP));
+    const top = Math.round(Math.max(viewTop + GAP, r.top - GAP - height));
+    const st = menuEl.style;
+    if (st.height !== `${height}px`) st.height = `${height}px`;
+    if (st.left !== `${left}px`) st.left = `${left}px`;
+    if (st.top !== `${top}px`) st.top = `${top}px`;
 }
+
+/** Re-positions every frame for a short while, so the popup moves together with the keyboard animation. */
+function schedulePosition(duration = 450) {
+    followUntil = Math.max(followUntil, performance.now() + duration);
+    if (followFrame) return;
+    const tick = () => {
+        positionMenu();
+        followFrame = state.open && performance.now() < followUntil ? requestAnimationFrame(tick) : 0;
+    };
+    followFrame = requestAnimationFrame(tick);
+}
+
+const onViewportChange = () => schedulePosition();
 
 function openMenu() {
     if (state.open) return;
@@ -1253,18 +1297,14 @@ function openMenu() {
             img.src = DEFAULT_AVATAR;
         }
     }, true);
+    menuEl.addEventListener('focusin', onViewportChange);
+    menuEl.addEventListener('focusout', onViewportChange);
     document.body.appendChild(menuEl);
     render();
-
-    popper = Popper.createPopper(document.getElementById('qplBtn'), menuEl, {
-        placement: 'top-start',
-        modifiers: [
-            { name: 'offset', options: { offset: [0, 8] } },
-            { name: 'preventOverflow', options: { padding: 8 } },
-            { name: 'flip', options: { fallbackPlacements: ['top', 'top-end', 'bottom-start'] } },
-        ],
-    });
-    window.visualViewport?.addEventListener('resize', updatePopper);
+    positionMenu();
+    window.visualViewport?.addEventListener('resize', onViewportChange);
+    window.visualViewport?.addEventListener('scroll', onViewportChange);
+    window.addEventListener('resize', onViewportChange);
 }
 
 function closeMenu() {
@@ -1272,9 +1312,11 @@ function closeMenu() {
     guard(() => {
         state.open = false;
         clearPress();
-        popper?.destroy();
-        popper = null;
-        window.visualViewport?.removeEventListener('resize', updatePopper);
+        cancelAnimationFrame(followFrame);
+        followFrame = 0;
+        window.visualViewport?.removeEventListener('resize', onViewportChange);
+        window.visualViewport?.removeEventListener('scroll', onViewportChange);
+        window.removeEventListener('resize', onViewportChange);
         if (state.draft?.preview) URL.revokeObjectURL(state.draft.preview);
         menuEl?.remove();
         menuEl = null;
