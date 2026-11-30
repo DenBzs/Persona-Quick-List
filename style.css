@@ -373,7 +373,7 @@
 .qpl-ia.qpl-del:hover { opacity: 1; color: #e0605a !important; }
 
 .qpl-ia.qpl-conn { width: 34px; padding: 0 0 0 7px; display: flex; align-items: center; justify-content: flex-start; }
-.qpl-ia.qpl-copy { opacity: .75; }
+.qpl-ia.qpl-add { opacity: .75; }
 
 .qpl-cnt {
     position: absolute;
@@ -456,11 +456,12 @@
 }
 
 .qpl-aubtn:hover { background: var(--qpl-hover); color: var(--qpl-fg) !important; }
+.qpl-aubtn:disabled { opacity: .3; cursor: default; background: none; }
 
 .qpl-aumenu {
     position: absolute;
     left: 0;
-    right: 60px;
+    right: 88px;
     top: 34px;
     z-index: 6;
     max-height: 200px;
