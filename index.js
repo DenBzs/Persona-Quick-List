@@ -5,7 +5,7 @@ import * as personas from '../../../personas.js';
 
 const MODULE = 'Persona-Quick-List';
 const OLD_MODULE = 'Quick-Persona-List';
-const VERSION = '2.2.0';
+const VERSION = '2.1.1';
 const DEFAULT_AVATAR = 'img/user-default.png';
 const LIST_VIEWS = ['all', 'fav', 'char'];
 const ACCENTS = [
@@ -1456,6 +1456,33 @@ function watchPersonaPanel() {
 }
 
 
+/**
+ * SillyTavern applies the chat's persona from one CHAT_CHANGED listener, which waits behind every
+ * listener registered before it, so it can land seconds after the chat opens. Running first, apply the
+ * same choice right away: chat lock, then a single (or first, without multi-connections) character
+ * connection, then the default persona. Several connections are left to SillyTavern's picker.
+ */
+async function applyChatPersonaEarly() {
+    try {
+        const c = ctx();
+        if (!(c.chatId ?? c.getCurrentChatId?.())) return;
+        let target = exists(c.chatMetadata?.persona) ? c.chatMetadata.persona : null;
+        if (!target) {
+            const conn = currentConnection();
+            const connected = conn
+                ? Object.entries(power_user.persona_descriptions ?? {})
+                    .filter(([id, d]) => exists(id) && d?.connections?.some(x => sameConn(x, conn)))
+                    .map(([id]) => id)
+                : [];
+            if (connected.length > 1 && power_user.persona_allow_multi_connections) return;
+            target = connected[0] ?? (exists(power_user.default_persona) ? power_user.default_persona : null);
+        }
+        if (target && target !== currentAvatar()) await personas.setUserAvatar(target, { toastPersonaNameChange: false });
+    } catch (err) {
+        console.warn(`[${MODULE}] early persona switch failed`, err);
+    }
+}
+
 function onContextChanged() {
     updateButton();
     if (!state.open || isDirty() || state.busy || menuEl?.querySelector('.qpl-ask')) return;
@@ -1480,6 +1507,7 @@ jQuery(() => {
         watchPersonaPanel();
 
         eventSource.on(event_types.CHAT_CHANGED, onContextChanged);
+        if (typeof eventSource.makeFirst === 'function') eventSource.makeFirst(event_types.CHAT_CHANGED, applyChatPersonaEarly);
         eventSource.on(event_types.SETTINGS_UPDATED, updateButton);
         if (event_types.PERSONA_CHANGED) eventSource.on(event_types.PERSONA_CHANGED, onContextChanged);
         eventSource.on(event_types.APP_READY, () => {
